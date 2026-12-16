@@ -1,0 +1,41 @@
+import type { Metadata } from "next";
+import { Cormorant, Outfit } from "next/font/google";
+import ExperienceShell from "@/components/ExperienceShell";
+import "./globals.css";
+
+const display = Cormorant({
+  variable: "--font-display",
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  display: "swap",
+});
+
+const sans = Outfit({
+  variable: "--font-sans",
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600"],
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Arjun — Beneath the Surface",
+  description:
+    "Immersive personal portfolio — creative development with an ocean atmosphere.",
+};
+
+/** Immersive WebGL shell is intentionally client-gated. */
+export const instant = false;
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${display.variable} ${sans.variable} h-full antialiased`}
+    >
+      <body className="min-h-full">
+        <ExperienceShell>{children}</ExperienceShell>
+      </body>
+    </html>
+  );
+}

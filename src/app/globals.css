@@ -1,0 +1,628 @@
+@import "tailwindcss";
+
+/* ─── Tokens ─────────────────────────────────────────── */
+:root {
+  --ocean-abyss: #020a10;
+  --ocean-deep: #031018;
+  --ocean-mid: #0a3040;
+  --ocean-teal: #0c5a6a;
+  --ocean-foam: #9fd6e4;
+  --ocean-mist: #c8e8f0;
+  --ocean-ink: #e8f6fa;
+  --text-muted: #8bb3c2;
+  --glass: color-mix(in oklab, #0a3040 55%, transparent);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--ocean-abyss);
+}
+
+html.has-custom-cursor,
+html.has-custom-cursor * {
+  cursor: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  color: var(--ocean-ink);
+  font-family: var(--font-sans), "Segoe UI", sans-serif;
+  background:
+    radial-gradient(120% 80% at 50% -10%, #0a3a4a 0%, transparent 55%),
+    radial-gradient(90% 60% at 80% 100%, #041820 0%, transparent 50%),
+    var(--ocean-abyss);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--ocean-foam) 35%, transparent);
+  color: var(--ocean-ink);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+/* ─── Water stage ────────────────────────────────────── */
+.water-background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.water-background,
+.water-background * {
+  pointer-events: none !important;
+}
+
+.water-background canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.water-mist {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 110%, rgba(2, 12, 18, 0.85), transparent 60%),
+    linear-gradient(180deg, rgba(2, 10, 16, 0.35) 0%, transparent 28%, transparent 70%, rgba(2, 10, 16, 0.55) 100%);
+  pointer-events: none;
+}
+
+.water-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.04;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+
+/* ─── Shell ──────────────────────────────────────────── */
+.page-shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100svh;
+  transition: opacity 1.2s var(--ease-fluid);
+}
+
+.page-shell.is-waiting:not(.is-under-curtain) {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.page-shell.is-waiting {
+  pointer-events: none;
+}
+
+.page-shell.is-ready {
+  opacity: 1;
+}
+
+.float-section {
+  will-change: transform;
+}
+
+/* ─── Splash ─────────────────────────────────────────── */
+.splash-screen,
+.ripple-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+  overflow: hidden;
+  will-change: opacity;
+  pointer-events: none;
+}
+
+/* Opaque until the first WebGL frames land (avoids flash of site UI) */
+.splash-screen.is-booting,
+.ripple-splash.is-booting {
+  background: #070b14;
+}
+
+/* Transparent shell so the shockwave hole reveals the DOM underneath */
+.two-cam-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.two-cam-splash.is-booting {
+  background: #070b14;
+}
+
+/* Nothing to scroll to while the splash covers the page. */
+html.is-splashing {
+  overflow: hidden;
+}
+
+.splash-screen canvas,
+.ripple-splash__canvas,
+.two-cam-splash__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  pointer-events: none;
+}
+
+/* Hero / Dashboard waits under the curtain; GSAP rises it with the shockwave */
+.page-shell.is-under-curtain {
+  opacity: 0;
+  transform: scale(0.94);
+  transform-origin: 50% 40%;
+  pointer-events: none;
+  transition: none !important;
+}
+
+.ripple-splash__sound {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 247, 251, 0.18);
+  background: rgba(7, 11, 20, 0.45);
+  backdrop-filter: blur(10px);
+  color: rgba(244, 247, 251, 0.55);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.25s var(--ease-fluid), border-color 0.25s var(--ease-fluid),
+    background 0.25s var(--ease-fluid);
+}
+
+.ripple-splash__sound:hover,
+.ripple-splash__sound.is-on {
+  color: rgba(244, 247, 251, 0.92);
+  border-color: rgba(244, 247, 251, 0.35);
+  background: rgba(14, 22, 36, 0.65);
+}
+
+.ripple-splash__sound-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: rgba(244, 247, 251, 0.35);
+  transition: background 0.25s var(--ease-fluid), box-shadow 0.25s var(--ease-fluid);
+}
+
+.ripple-splash__sound.is-on .ripple-splash__sound-dot {
+  background: #7ec8e3;
+  box-shadow: 0 0 8px rgba(126, 200, 227, 0.55);
+}
+
+/* ─── Custom cursor ──────────────────────────────────── */
+.liquid-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.liquid-cursor__ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 42px;
+  height: 42px;
+  margin: -21px 0 0 -21px;
+  border-radius: 50%;
+  border: 1px solid rgba(159, 214, 228, 0.45);
+  box-shadow: 0 0 18px rgba(126, 200, 216, 0.2);
+  transition: width 0.35s var(--ease-fluid), height 0.35s var(--ease-fluid),
+    margin 0.35s var(--ease-fluid), opacity 0.35s ease;
+}
+
+.liquid-cursor__dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--ocean-foam);
+  box-shadow: 0 0 10px rgba(159, 214, 228, 0.8);
+}
+
+@media (pointer: coarse) {
+  .liquid-cursor {
+    display: none;
+  }
+}
+
+/* ─── Navigation ─────────────────────────────────────── */
+.site-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.4rem clamp(1.25rem, 4vw, 3rem);
+  mix-blend-mode: normal;
+}
+
+.site-nav__brand {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.55rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ocean-mist);
+  transition: color 0.3s ease;
+}
+
+.site-nav__brand:hover {
+  color: #fff;
+}
+
+.site-nav__list {
+  display: flex;
+  gap: clamp(0.75rem, 2.5vw, 1.75rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.site-nav__link {
+  position: relative;
+  font-size: 0.78rem;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  transition: color 0.3s ease;
+}
+
+.site-nav__link:hover,
+.site-nav__link.is-active {
+  color: var(--ocean-foam);
+}
+
+.site-nav__link.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.4rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ocean-foam), transparent);
+  opacity: 0.7;
+}
+
+/* ─── Typography & hero ──────────────────────────────── */
+.eyebrow {
+  margin: 0 0 1rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--ocean-foam);
+  opacity: 0.75;
+}
+
+.display {
+  margin: 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(4.5rem, 14vw, 9.5rem);
+  font-weight: 500;
+  line-height: 0.92;
+  letter-spacing: -0.03em;
+  color: var(--ocean-ink);
+}
+
+.display-sub {
+  display: block;
+  margin-top: 0.15em;
+  font-size: 0.38em;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--ocean-foam);
+  opacity: 0.85;
+}
+
+.display--page {
+  font-size: clamp(3.5rem, 11vw, 7rem);
+}
+
+.lede {
+  margin: 1.5rem 0 0;
+  max-width: 34rem;
+  font-size: clamp(1rem, 2.2vw, 1.15rem);
+  font-weight: 300;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.hero {
+  position: relative;
+  display: flex;
+  min-height: 100svh;
+  align-items: flex-end;
+  padding: clamp(6rem, 12vh, 9rem) clamp(1.25rem, 5vw, 4.5rem)
+    clamp(3rem, 8vh, 5rem);
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+  max-width: 42rem;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 2.25rem;
+  pointer-events: auto;
+}
+
+/* ─── Liquid button ──────────────────────────────────── */
+.liquid-btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.85rem 1.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+  color: var(--ocean-ink);
+  pointer-events: auto;
+}
+
+.liquid-btn__surface {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(135deg, rgba(126, 200, 216, 0.28), rgba(10, 70, 85, 0.55)),
+    rgba(8, 40, 52, 0.65);
+  border: 1px solid rgba(159, 214, 228, 0.28);
+  backdrop-filter: blur(10px);
+  transition: border-color 0.35s ease, box-shadow 0.35s ease,
+    transform 0.45s var(--ease-fluid);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.liquid-btn:hover .liquid-btn__surface {
+  border-color: rgba(159, 214, 228, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 0 28px rgba(126, 200, 216, 0.22);
+  transform: scale(1.02) skewX(-1deg);
+}
+
+.liquid-btn:active .liquid-btn__surface {
+  transform: scale(0.98);
+}
+
+.liquid-btn__label {
+  position: relative;
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.liquid-btn--ghost .liquid-btn__surface {
+  background: transparent;
+  border-color: rgba(159, 214, 228, 0.22);
+}
+
+/* ─── Content pages ──────────────────────────────────── */
+.content-page {
+  min-height: 100svh;
+  padding: clamp(7rem, 14vh, 10rem) clamp(1.25rem, 5vw, 4.5rem)
+    clamp(3rem, 8vh, 5rem);
+}
+
+.content-page__inner {
+  max-width: 52rem;
+}
+
+.project-list {
+  list-style: none;
+  margin: 3rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.project-item {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 1.25rem;
+  padding: 1.5rem 0;
+  border-top: 1px solid rgba(159, 214, 228, 0.12);
+  transition: background 0.35s ease, padding-left 0.45s var(--ease-fluid);
+}
+
+.project-item:last-child {
+  border-bottom: 1px solid rgba(159, 214, 228, 0.12);
+}
+
+.project-item:hover {
+  padding-left: 0.5rem;
+  background: linear-gradient(
+    90deg,
+    rgba(126, 200, 216, 0.06),
+    transparent 60%
+  );
+}
+
+.project-item__year {
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  padding-top: 0.35rem;
+}
+
+.project-item__title {
+  margin: 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.project-item__note {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-weight: 300;
+  line-height: 1.55;
+}
+
+.about-grid {
+  display: grid;
+  gap: 2rem;
+  margin-top: 2.5rem;
+  max-width: 36rem;
+}
+
+.about-grid p {
+  margin: 0;
+  color: var(--text-muted);
+  font-weight: 300;
+  line-height: 1.75;
+}
+
+.skill-tide {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.25rem;
+}
+
+.skill-tide li {
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ocean-foam);
+  opacity: 0.8;
+}
+
+.contact-actions {
+  margin-top: 2.5rem;
+}
+
+/* ─── Dive transition ────────────────────────────────── */
+.dive-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.dive-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 40%, #0c5a6a 0%, #042028 42%, #01070c 100%);
+  clip-path: circle(0% at 50% 45%);
+}
+
+.dive-caustics {
+  position: absolute;
+  inset: 0;
+  opacity: 0.25;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 40% 20% at 30% 40%, rgba(159, 214, 228, 0.35), transparent),
+    radial-gradient(ellipse 35% 25% at 70% 55%, rgba(80, 180, 200, 0.25), transparent);
+  animation: caustic-drift 4s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes caustic-drift {
+  from {
+    transform: translate(-2%, -1%) scale(1);
+  }
+  to {
+    transform: translate(2%, 2%) scale(1.05);
+  }
+}
+
+/* ─── Reduced motion ─────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .page-shell.is-ready {
+    animation: none;
+  }
+
+  .float-section {
+    transform: none !important;
+  }
+
+  .dive-caustics {
+    animation: none;
+  }
+
+  html.has-custom-cursor,
+  html.has-custom-cursor * {
+    cursor: auto !important;
+  }
+
+  .liquid-cursor {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-nav__list {
+    gap: 0.65rem;
+  }
+
+  .site-nav__link {
+    font-size: 0.65rem;
+    letter-spacing: 0.12em;
+  }
+
+  .project-item {
+    grid-template-columns: 3.25rem 1fr;
+  }
+}

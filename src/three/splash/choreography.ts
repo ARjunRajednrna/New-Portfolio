@@ -13,11 +13,11 @@ export const SPLASH_TIMING = {
    * Circular UI window opens through the splash (crown still visible),
    * matching the portfolio-through-water reference.
    */
-  windowAt: 3.35,
-  windowDuration: 1.55,
+  windowAt: 2.95,
+  windowDuration: 1.7,
   /** Curtain dissolves after the window has framed the site. */
-  revealAt: 5.1,
-  revealDuration: 1.35,
+  revealAt: 4.85,
+  revealDuration: 1.4,
 } as const;
 
 export const SPLASH_TOTAL =
@@ -27,7 +27,8 @@ export const SPLASH_TOTAL =
 export const splashClock = { t: 0, exposure: 0, dolly: 0 };
 
 /**
- * Circular punch-through. GSAP writes; SplashScene samples each frame.
+ * Circular punch-through derived from splashClock.t so the hole stays
+ * locked to the droplet timeline (no separate GSAP target to desync).
  * radius is aspect-corrected UV distance from screen centre.
  */
 export const splashReveal = {
@@ -37,6 +38,30 @@ export const splashReveal = {
   alpha: 1,
 };
 
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+/** Updates splashReveal from the shared clock. Called every render frame. */
+export function syncSplashReveal(time: number) {
+  const { windowAt, windowDuration, revealAt, revealDuration } = SPLASH_TIMING;
+
+  const windowT = smoothstep(windowAt, windowAt + windowDuration, time);
+  const expandT = smoothstep(revealAt, revealAt + revealDuration, time);
+  const fadeT = smoothstep(
+    revealAt + 0.2,
+    revealAt + revealDuration * 0.85 + 0.2,
+    time
+  );
+
+  splashReveal.radius = 0.42 * windowT + (1.55 - 0.42) * expandT;
+  splashReveal.width = 0.028 + 0.012 * windowT + 0.04 * expandT;
+  splashReveal.strength = 1.35 * windowT * (1 - 0.74 * expandT);
+  splashReveal.alpha = 1 - fadeT;
+}
+
 export const DROP_SLOTS = 6;
 export const RIPPLE_SLOTS = 5;
 
@@ -44,7 +69,6 @@ const GRAVITY = 3.5;
 
 const FALLING = { radius: 0.12, impactSpeed: 2.9, accel: 2.0, lead: 1.25 };
 
-const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);

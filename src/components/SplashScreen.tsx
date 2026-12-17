@@ -54,13 +54,17 @@ function finishSplash() {
   }
 }
 
-/** Caps the pixel count so the shader stays smooth on large displays. */
 function pickDpr() {
   const device = window.devicePixelRatio || 1;
   const budget = Math.sqrt(
     2_600_000 / (window.innerWidth * window.innerHeight)
   );
   return Math.max(0.6, Math.min(device, 1.5, budget));
+}
+
+function smoothstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 function SplashCanvas({ onReady }: { onReady: () => void }) {
@@ -76,10 +80,8 @@ function SplashCanvas({ onReady }: { onReady: () => void }) {
         depth: false,
         stencil: false,
         powerPreference: "high-performance",
-        preserveDrawingBuffer: true,
       }}
       onCreated={({ gl }) => {
-        // Transparent clear so the circular reveal can show the DOM beneath.
         gl.setClearColor(0x000000, 0);
       }}
       style={{ width: "100%", height: "100%", background: "transparent" }}
@@ -99,6 +101,8 @@ export default function SplashScreen() {
   const phase = useExperiencePhase();
   const reducedMotion = usePrefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
+  const finished = useRef(false);
+  const waterWoken = useRef(false);
   const [sceneReady, setSceneReady] = useState(false);
   const [boot, setBoot] = useState<{
     forcePlay: boolean;
@@ -111,6 +115,18 @@ export default function SplashScreen() {
     boot !== null &&
     !boot.skip;
   const handleReady = useCallback(() => setSceneReady(true), []);
+
+  const complete = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
+    const menu = document.querySelector(MENU_SELECTOR) as HTMLElement | null;
+    if (menu) {
+      menu.classList.remove("is-under-curtain", "is-waiting");
+      menu.classList.add("is-ready");
+      gsap.set(menu, { clearProps: "opacity,scale,y,transform" });
+    }
+    finishSplash();
+  }, []);
 
   useEffect(() => {
     const forced = new URLSearchParams(window.location.search).has("splash");
@@ -127,12 +143,17 @@ export default function SplashScreen() {
       /* ignore */
     }
 
-    if (forced && experience.phase !== "splash") {
-      experience.setPhase("splash");
-      experience.setWaterLive(false);
+    if (forced) {
+      finished.current = false;
+      waterWoken.current = false;
+      if (experience.phase !== "splash") {
+        experience.setPhase("splash");
+        experience.setWaterLive(false);
+      }
     }
 
     if (seen && !forced) {
+      finished.current = true;
       finishSplash();
       setBoot({ forcePlay: false, skip: true });
       return;
@@ -143,9 +164,9 @@ export default function SplashScreen() {
 
   useEffect(() => {
     if (reducedMotion === true && boot && !boot.forcePlay) {
-      finishSplash();
+      complete();
     }
-  }, [reducedMotion, boot]);
+  }, [reducedMotion, boot, complete]);
 
   useEffect(() => {
     if (phase !== "splash") return;
@@ -154,7 +175,6 @@ export default function SplashScreen() {
     return () => html.classList.remove("is-splashing");
   }, [phase]);
 
-  // Failsafe if WebGL never becomes ready.
   useEffect(() => {
     if (!playing || sceneReady) return;
 
@@ -165,7 +185,7 @@ export default function SplashScreen() {
       waited += Math.min(now - last, 100);
       last = now;
       if (waited > 6000) {
-        finishSplash();
+        complete();
         return;
       }
       raf = requestAnimationFrame(tick);
@@ -173,16 +193,17 @@ export default function SplashScreen() {
     raf = requestAnimationFrame(tick);
 
     return () => cancelAnimationFrame(raf);
-  }, [playing, sceneReady]);
+  }, [playing, sceneReady, complete]);
 
-  // Timeline: droplet choreography → circular UI window → curtain dissolve.
+  // Wall-clock driven splash — no GSAP timeline (avoids kill/lag races).
   useEffect(() => {
     const overlay = root.current;
     if (!playing || !sceneReady || !overlay) return;
 
-    let cancelled = false;
     const menu = document.querySelector(MENU_SELECTOR) as HTMLElement | null;
-    const startedAt = performance.now();
+    let cancelled = false;
+    let raf = 0;
+    const t0 = performance.now();
 
     splashClock.t = 0;
     splashClock.exposure = 0;
@@ -191,119 +212,56 @@ export default function SplashScreen() {
     splashReveal.width = 0.028;
     splashReveal.strength = 0;
     splashReveal.alpha = 1;
+    waterWoken.current = false;
 
-    gsap.set(overlay, { opacity: 1 });
+    overlay.style.opacity = "1";
     if (menu) {
-      gsap.set(menu, {
-        opacity: 0,
-        scale: 0.92,
-        y: 28,
-        transformOrigin: "50% 42%",
-      });
       menu.classList.add("is-under-curtain");
+      menu.style.opacity = "0";
+      menu.style.transform = "scale(0.92) translateY(28px)";
+      menu.style.transformOrigin = "50% 42%";
     }
 
-    const tl = gsap.timeline({
-      // Keep duration locked even if property tweens overwrite each other.
-      defaults: { overwrite: false },
-      onComplete: () => {
-        if (cancelled) return;
-        if (menu) {
-          menu.classList.remove("is-under-curtain", "is-waiting");
-          menu.classList.add("is-ready");
-          gsap.set(menu, { clearProps: "opacity,scale,y,transform" });
-        }
-        finishSplash();
-      },
-    });
+    const tick = (now: number) => {
+      if (cancelled) return;
 
-    // Anchor the timeline length explicitly.
-    tl.to({}, { duration: SPLASH_TOTAL }, 0);
+      const t = Math.min(SPLASH_TOTAL, (now - t0) / 1000);
+      splashClock.t = t;
+      splashClock.exposure = smoothstep(0, 1.25, t);
+      splashClock.dolly = t / SPLASH_TOTAL;
 
-    tl.to(
-      splashClock,
-      { t: SPLASH_TOTAL, duration: SPLASH_TOTAL, ease: "none", overwrite: false },
-      0
-    );
-    tl.to(
-      splashClock,
-      { exposure: 1, duration: 1.25, ease: "power2.out", overwrite: false },
-      0
-    );
-    tl.to(
-      splashClock,
-      {
-        dolly: 1,
-        duration: SPLASH_TOTAL,
-        ease: "sine.inOut",
-        overwrite: false,
-      },
-      0
-    );
+      if (menu) {
+        const rise = smoothstep(
+          SPLASH_TIMING.windowAt + 0.12,
+          SPLASH_TIMING.windowAt + 0.12 + SPLASH_TIMING.windowDuration * 0.95,
+          t
+        );
+        menu.style.opacity = String(rise);
+        const scale = 0.92 + 0.08 * rise;
+        const y = 28 * (1 - rise);
+        menu.style.transform = `scale(${scale}) translateY(${y}px)`;
+      }
 
-    // Open the clear window through the splash while the crown is still alive.
-    tl.to(
-      splashReveal,
-      {
-        radius: 0.38,
-        width: 0.034,
-        strength: 1.15,
-        duration: SPLASH_TIMING.windowDuration,
-        ease: "power3.out",
-        overwrite: false,
-      },
-      SPLASH_TIMING.windowAt
-    );
-    tl.call(wakeSiteWater, undefined, SPLASH_TIMING.windowAt + 0.2);
+      if (t >= SPLASH_TIMING.windowAt + 0.2 && !waterWoken.current) {
+        waterWoken.current = true;
+        wakeSiteWater();
+      }
 
-    if (menu) {
-      tl.to(
-        menu,
-        {
-          opacity: 1,
-          scale: 1,
-          y: 0,
-          duration: SPLASH_TIMING.windowDuration * 0.95,
-          ease: "power2.out",
-          overwrite: false,
-        },
-        SPLASH_TIMING.windowAt + 0.12
-      );
-    }
+      if (t >= SPLASH_TOTAL) {
+        complete();
+        return;
+      }
 
-    // Expand the hole to the edges, then dissolve remaining water.
-    tl.to(
-      splashReveal,
-      {
-        radius: 1.55,
-        width: 0.08,
-        strength: 0.35,
-        duration: SPLASH_TIMING.revealDuration,
-        ease: "power2.inOut",
-        overwrite: false,
-      },
-      SPLASH_TIMING.revealAt
-    );
-    tl.to(
-      splashReveal,
-      {
-        alpha: 0,
-        duration: SPLASH_TIMING.revealDuration * 0.85,
-        ease: "power2.in",
-        overwrite: false,
-      },
-      SPLASH_TIMING.revealAt + 0.2
-    );
+      raf = requestAnimationFrame(tick);
+    };
 
-    overlay.dataset.splash = "droplet";
-    overlay.dataset.splashTotal = String(SPLASH_TOTAL);
-    overlay.dataset.splashStarted = String(startedAt);
+    raf = requestAnimationFrame(tick);
 
     return () => {
       cancelled = true;
-      tl.kill();
+      cancelAnimationFrame(raf);
     };
-  }, [playing, sceneReady]);
+  }, [playing, sceneReady, complete]);
 
   if (phase !== "splash") return null;
 

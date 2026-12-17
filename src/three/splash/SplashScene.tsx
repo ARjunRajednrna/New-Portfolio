@@ -14,6 +14,7 @@ import {
   computeSplashFrame,
   splashClock,
   splashReveal,
+  syncSplashReveal,
 } from "@/three/splash/choreography";
 
 type Props = {
@@ -63,6 +64,7 @@ export default function SplashScene({ onReady }: Props) {
     if (!mat) return;
 
     const u = mat.uniforms;
+    syncSplashReveal(splashClock.t);
     const frame = computeSplashFrame(splashClock.t);
 
     gl.getDrawingBufferSize(bufferSize);
@@ -103,6 +105,7 @@ export default function SplashScene({ onReady }: Props) {
         fragmentShader={splashFragmentShader}
         uniforms={uniforms}
         transparent
+        toneMapped={false}
         depthTest={false}
         depthWrite={false}
       />

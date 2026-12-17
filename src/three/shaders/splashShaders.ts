@@ -424,6 +424,9 @@ void main() {
   float reveal = inside * step(0.001, uRevealRadius);
   float alpha = uCurtainAlpha * (1.0 - reveal);
 
+  // Fully open centre: drop the fragment so the DOM reads crisp (no dark film).
+  if (alpha < 0.004) discard;
+
   gl_FragColor = vec4(col, max(alpha, 0.0));
 }
 `;

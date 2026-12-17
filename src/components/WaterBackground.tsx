@@ -1,25 +1,31 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { experience } from "@/lib/experience-store";
+import { Component, type ComponentProps, type ReactNode } from "react";
 import WaterScene from "@/three/WaterScene";
 
-export default function WaterBackground() {
-  const [mounted, setMounted] = useState(false);
-  const live = useSyncExternalStore(
-    experience.subscribe,
-    () => experience.waterLive,
-    () => false
-  );
+class WaterBoundary extends Component<{ children: ReactNode; onFailure: () => void }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
+export default function WaterBackground({
+  enabled, onFailure, ...scene
+}: ComponentProps<typeof WaterScene> & { enabled: boolean; onFailure: () => void }) {
   return (
     <div className="water-background" aria-hidden="true">
-      {mounted ? <WaterScene paused={!live} /> : null}
-      <div className="water-mist" />
+      {enabled && (
+        <WaterBoundary onFailure={onFailure}>
+          <WaterScene {...scene} />
+        </WaterBoundary>
+      )}
       <div className="water-grain" />
     </div>
   );

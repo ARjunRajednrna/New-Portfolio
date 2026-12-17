@@ -1,7 +1,7 @@
 /**
  * Native Web Audio synthesis for the ripple curtain —
  * velocity-mapped underwater swishes + a resonant 100% droplet chime.
- * No external audio files.
+ * Optional recordings replace the synthesized intro cues.
  */
 
 export type WaterAudioControls = {
@@ -11,6 +11,9 @@ export type WaterAudioControls = {
   swish: (velocity: number) => void;
   /** Resonant droplet impact at 100%. */
   droplet: () => void;
+  preload: (signal: AbortSignal) => Promise<void>;
+  plunk: () => void;
+  underwater: () => void;
   dispose: () => void;
 };
 
@@ -19,6 +22,22 @@ export function createWaterAudio(): WaterAudioControls {
   let master: GainNode | null = null;
   let enabled = false;
   let lastSwish = 0;
+  let hit: AudioBuffer | null = null;
+  let bed: AudioBuffer | null = null;
+
+  const preload = async (signal: AbortSignal) => {
+    if (process.env.NEXT_PUBLIC_DIVE_RECORDINGS !== "1") return;
+    const decode = new OfflineAudioContext(2, 1, 44100);
+    const load = async (file: string) => {
+      const response = await fetch(`/audio/${file}.mp3`, { signal });
+      if (!response.ok) return null;
+      return decode.decodeAudioData(await response.arrayBuffer());
+    };
+    [hit, bed] = await Promise.all([
+      load("plunk").catch(() => null),
+      load("underwater").catch(() => null),
+    ]);
+  };
 
   const ensure = () => {
     if (typeof window === "undefined") return null;
@@ -28,13 +47,17 @@ export function createWaterAudio(): WaterAudioControls {
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
       if (!AC) return null;
-      ctx = new AC();
+      try {
+        ctx = new AC();
+      } catch {
+        return null;
+      }
       master = ctx.createGain();
       master.gain.value = 0.0;
       master.connect(ctx.destination);
     }
     if (ctx.state === "suspended") {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
     }
     return ctx;
   };
@@ -91,14 +114,18 @@ export function createWaterAudio(): WaterAudioControls {
     src.stop(t + dur + 0.02);
   };
 
-  const droplet = () => {
+  const plunk = () => {
     if (!enabled) return;
     const audio = ensure();
     if (!audio || !master) return;
-
+    if (hit) {
+      const source = audio.createBufferSource();
+      source.buffer = hit;
+      source.connect(master);
+      source.start();
+      return;
+    }
     const t = audio.currentTime;
-
-    // Soft low thump
     const thump = audio.createOscillator();
     thump.type = "sine";
     const thumpGain = audio.createGain();
@@ -112,6 +139,51 @@ export function createWaterAudio(): WaterAudioControls {
     thump.start(t);
     thump.stop(t + 0.5);
 
+    // Short rising bubble resonance carries the impact on small laptop speakers.
+    const bubble = audio.createOscillator();
+    const gain = audio.createGain();
+    bubble.frequency.setValueAtTime(155, t);
+    bubble.frequency.exponentialRampToValueAtTime(395, t + .17);
+    gain.gain.setValueAtTime(.001, t);
+    gain.gain.linearRampToValueAtTime(.31, t + .035);
+    gain.gain.exponentialRampToValueAtTime(.001, t + .27);
+    bubble.connect(gain).connect(master);
+    bubble.start(t);
+    bubble.stop(t + .28);
+  };
+
+  const underwater = () => {
+    const audio = ensure();
+    if (!audio || !master) return;
+    const source = audio.createBufferSource();
+    if (!bed) {
+      bed = audio.createBuffer(1, audio.sampleRate * 3, audio.sampleRate);
+      const samples = bed.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    }
+    source.buffer = bed;
+    source.loop = true;
+    const t = audio.currentTime;
+    const filter = audio.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(720, t);
+    filter.frequency.exponentialRampToValueAtTime(235, t + .63);
+    const volume = audio.createGain();
+    volume.gain.setValueAtTime(.001, t);
+    volume.gain.linearRampToValueAtTime(.62, t + .22);
+    volume.gain.linearRampToValueAtTime(.41, t + 2);
+    volume.gain.linearRampToValueAtTime(0, t + 2.72);
+    source.connect(filter).connect(volume).connect(master);
+    source.start();
+    source.stop(t + 2.75);
+  };
+
+  const droplet = () => {
+    if (!enabled) return;
+    plunk();
+    const audio = ensure();
+    if (!audio) return;
+    const t = audio.currentTime;
     const out = master;
     if (!out) return;
 
@@ -150,6 +222,9 @@ export function createWaterAudio(): WaterAudioControls {
       return enabled;
     },
     setEnabled,
+    preload,
+    plunk,
+    underwater,
     swish,
     droplet,
     dispose,

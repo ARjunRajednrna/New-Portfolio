@@ -6,15 +6,20 @@ import {
   Mesh,
   Plane,
   Program,
+  RenderTarget,
   Renderer,
   Sphere,
   Transform,
+  Triangle,
+  Vec2,
 } from "ogl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRippleFBO, type RippleFBO } from "./rippleFBO";
 import {
   dropletFragment,
   dropletVertex,
+  meniscusFragment,
+  meniscusVertex,
   reflectionFragment,
   reflectionVertex,
   waterFragment,
@@ -22,8 +27,9 @@ import {
 } from "./underwaterShaders";
 
 const SESSION_KEY = "two-cam-water-splash-seen";
-const OBSIDIAN = [0.027, 0.043, 0.078] as [number, number, number];
-const HIGHLIGHT = [0.72, 0.88, 1.0] as [number, number, number];
+/** Deep navy-obsidian — never pure black (#07131F) */
+const OBSIDIAN = [0.0275, 0.0745, 0.1216] as [number, number, number];
+const HIGHLIGHT = [0.78, 0.94, 1.0] as [number, number, number];
 
 export type TwoCamWaterSplashProps = {
   onReveal?: () => void;
@@ -81,7 +87,10 @@ export default function TwoCamWaterSplash({
   }, [forcePlay]);
 
   const finish = useCallback(
-    (opts?: { mark?: boolean; loseGl?: WebGLRenderingContext | WebGL2RenderingContext | null }) => {
+    (opts?: {
+      mark?: boolean;
+      loseGl?: WebGLRenderingContext | WebGL2RenderingContext | null;
+    }) => {
       if (opts?.mark !== false) markSeen();
       try {
         opts?.loseGl?.getExtension("WEBGL_lose_context")?.loseContext();
@@ -110,6 +119,7 @@ export default function TwoCamWaterSplash({
     let raf = 0;
     let renderer: Renderer | null = null;
     let fbo: RippleFBO | null = null;
+    let sceneTarget: RenderTarget | null = null;
     const timeline = gsap.timeline({ paused: true });
 
     const menu = document.querySelector(menuSelector) as HTMLElement | null;
@@ -138,29 +148,44 @@ export default function TwoCamWaterSplash({
     }
 
     const gl = renderer.gl;
-    gl.clearColor(0.027, 0.043, 0.078, 1);
+    gl.clearColor(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], 1);
 
     const assertProgram = (p: Program, name: string) => {
-      if (!p.uniformLocations) {
-        throw new Error(`[TwoCamWaterSplash] ${name} shader failed to link`);
+      const linked = gl.getProgramParameter(p.program, gl.LINK_STATUS);
+      if (!linked) {
+        throw new Error(
+          `[TwoCamWaterSplash] ${name} shader failed to link: ${gl.getProgramInfoLog(p.program)}`
+        );
       }
     };
 
     const scene = new Transform();
-    const camera = new Camera(gl, { fov: 42, near: 0.1, far: 80 });
-    // Camera 1 start — above the surface
+    const camera = new Camera(gl, { fov: 42, near: 0.08, far: 80 });
+    // Camera 1 start — above the surface, centered on the fall axis
     camera.position.set(0, 3.5, 7);
     camera.lookAt([0, 0, 0]);
 
     let waterProgram: Program;
     let dropProgram: Program;
     let reflProgram: Program;
+    let meniscusProgram: Program;
     let droplet: Mesh;
     let reflection: Mesh;
     let water: Mesh;
+    let meniscusMesh: Mesh;
+    let dropVisible = true;
 
     try {
       fbo = createRippleFBO(renderer);
+
+      const w = Math.max(1, mount.clientWidth);
+      const h = Math.max(1, mount.clientHeight);
+      const dpr = renderer.dpr;
+      sceneTarget = new RenderTarget(gl, {
+        width: Math.floor(w * dpr),
+        height: Math.floor(h * dpr),
+        depth: true,
+      });
 
       // ── Horizontal XZ water plane (double-sided) ─────────────
       const waterGeo = new Plane(gl, {
@@ -181,42 +206,51 @@ export default function TwoCamWaterSplash({
           uUnderwater: { value: 0 },
           uShockCenter: { value: [0.5, 0.5] },
           uShockRadius: { value: 0 },
-          uShockWidth: { value: 0.025 },
+          uShockWidth: { value: 0.022 },
           uShockStrength: { value: 0 },
           uCurtainAlpha: { value: 1 },
           uCrown: { value: 0 },
+          uMeniscus: { value: 0 },
+          uShaftStrength: { value: 0 },
         },
         transparent: true,
-        // CRITICAL: keep the surface visible from above AND below
         cullFace: false,
         depthTest: true,
         depthWrite: false,
       });
       assertProgram(waterProgram, "water");
       water = new Mesh(gl, { geometry: waterGeo, program: waterProgram });
-      water.rotation.x = -Math.PI / 2; // lay onto XZ
+      water.rotation.x = -Math.PI / 2;
       water.setParent(scene);
 
-      // ── Falling droplet ──────────────────────────────────────
+      // ── Falling droplet — exact screen center (x=0, z=0) ─────
       const dropGeo = new Sphere(gl, {
         radius: 0.18,
-        widthSegments: 32,
-        heightSegments: 24,
+        widthSegments: 48,
+        heightSegments: 36,
       });
       dropProgram = new Program(gl, {
         vertex: dropletVertex,
         fragment: dropletFragment,
         uniforms: {
           uHighlight: { value: new Float32Array(HIGHLIGHT) },
+          uObsidian: { value: new Float32Array(OBSIDIAN) },
           uOpacity: { value: 1 },
+          uRes: { value: new Vec2(w * dpr, h * dpr) },
+          tScene: { value: sceneTarget.texture },
+          uHasScene: { value: 1 },
         },
         transparent: true,
-        cullFace: false,
+        // Front faces only — back faces invert Fresnel and read as opaque matte
+        cullFace: gl.BACK,
         depthTest: true,
+        depthWrite: false,
       });
+      dropProgram.setBlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       assertProgram(dropProgram, "droplet");
       droplet = new Mesh(gl, { geometry: dropGeo, program: dropProgram });
-      droplet.position.set(0, 5, 0);
+      droplet.position.set(0, 2.55, 0);
+      droplet.scale.set(1, 1, 1);
       droplet.setParent(scene);
 
       // ── Surface reflection disc under the droplet ────────────
@@ -227,6 +261,7 @@ export default function TwoCamWaterSplash({
         uniforms: {
           uStrength: { value: 0 },
           uHighlight: { value: new Float32Array(HIGHLIGHT) },
+          uObsidian: { value: new Float32Array(OBSIDIAN) },
         },
         transparent: true,
         cullFace: false,
@@ -236,9 +271,30 @@ export default function TwoCamWaterSplash({
       assertProgram(reflProgram, "reflection");
       reflection = new Mesh(gl, { geometry: reflGeo, program: reflProgram });
       reflection.rotation.x = -Math.PI / 2;
-      reflection.position.set(0, 0.02, 0);
-      reflection.scale.set(0.15, 0.15, 0.15);
+      reflection.position.set(0, 0.025, 0);
+      reflection.scale.set(0.18, 0.18, 0.18);
+      reflProgram.uniforms.uStrength.value = 0.2;
       reflection.setParent(scene);
+
+      // ── Meniscus post composite ──────────────────────────────
+      const meniscusGeo = new Triangle(gl);
+      meniscusProgram = new Program(gl, {
+        vertex: meniscusVertex,
+        fragment: meniscusFragment,
+        uniforms: {
+          tMap: { value: sceneTarget.texture },
+          uMeniscus: { value: 0 },
+          uRes: { value: new Vec2(w * dpr, h * dpr) },
+        },
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+      });
+      assertProgram(meniscusProgram, "meniscus");
+      meniscusMesh = new Mesh(gl, {
+        geometry: meniscusGeo,
+        program: meniscusProgram,
+      });
     } catch (err) {
       console.error("[TwoCamWaterSplash] scene setup failed", err);
       finish({ mark: false });
@@ -246,44 +302,88 @@ export default function TwoCamWaterSplash({
     }
 
     const camState: CamState = { y: 3.5, z: 7 };
-    const shock = { radius: 0, width: 0.025, strength: 0 };
+    const shock = { radius: 0, width: 0.022, strength: 0 };
     const crown = { value: 0 };
-    // Plain proxies — GSAP is unreliable against OGL Vec3 array subclasses
-    const dropY = { y: 5 };
-    const reflScale = { s: 0.15 };
-    const reflStrength = { value: 0.05 };
+    // Fall along the camera→origin ray so the drop stays at exact screen center
+    // while the water plane stays in frame (lookAt origin the whole time).
+    const dropY = { y: 2.55 };
+    const dropStretch = { sx: 1, sy: 1 };
+    const reflScale = { s: 0.18 };
+    const reflStrength = { value: 0.2 };
     const underwater = { value: 0 };
     const curtain = { value: 1 };
+    const meniscus = { value: 0 };
+    const shafts = { value: 0 };
+
+    /** Place droplet on the view ray through screen center (world origin). */
+    const placeDropOnViewRay = (y: number) => {
+      const camY = camState.y;
+      const camZ = camState.z;
+      const dy = 0 - camY;
+      const dz = 0 - camZ;
+      // Avoid division when camera is already underwater looking up
+      if (Math.abs(dy) < 1e-4) {
+        droplet.position.set(0, y, 0);
+        return;
+      }
+      const t = (y - camY) / dy;
+      const z = camZ + t * dz;
+      droplet.position.set(0, y, z);
+      reflection.position.set(0, 0.02, z * 0.15);
+    };
+    placeDropOnViewRay(dropY.y);
 
     const onResize = () => {
-      if (!rootRef.current || !renderer) return;
-      const w = rootRef.current.clientWidth;
-      const h = rootRef.current.clientHeight;
-      renderer.setSize(w, h);
-      camera.perspective({ aspect: w / h });
+      if (!rootRef.current || !renderer || !sceneTarget) return;
+      const rw = rootRef.current.clientWidth;
+      const rh = rootRef.current.clientHeight;
+      renderer.setSize(rw, rh);
+      camera.perspective({ aspect: rw / Math.max(rh, 1) });
+      const dw = Math.floor(rw * renderer.dpr);
+      const dh = Math.floor(rh * renderer.dpr);
+      sceneTarget.setSize(dw, dh);
+      dropProgram.uniforms.uRes.value.set(dw, dh);
+      meniscusProgram.uniforms.uRes.value.set(dw, dh);
+      meniscusProgram.uniforms.tMap.value = sceneTarget.texture;
+      dropProgram.uniforms.tScene.value = sceneTarget.texture;
     };
     window.addEventListener("resize", onResize);
     onResize();
 
     // ── GSAP choreography ──────────────────────────────────────
-    // 0.0–0.8: Camera 1 watch + Y-axis droplet plunge
+    // 0.0–0.85: Camera 1 watch + droplet plunge on the screen-center ray
     timeline.to(
       dropY,
       {
-        y: 0,
-        duration: 0.8,
+        y: 0.04,
+        duration: 0.85,
         ease: "power3.in",
         onUpdate: () => {
-          droplet.position.y = dropY.y;
+          placeDropOnViewRay(dropY.y);
         },
       },
       0
     );
+    // Vertical stretch as the drop accelerates
+    timeline.to(
+      dropStretch,
+      {
+        sx: 0.85,
+        sy: 1.35,
+        duration: 0.85,
+        ease: "power3.in",
+        onUpdate: () => {
+          droplet.scale.set(dropStretch.sx, dropStretch.sy, dropStretch.sx);
+        },
+      },
+      0
+    );
+    // Faint mirror reflection rises to meet at impact
     timeline.to(
       reflScale,
       {
-        s: 0.85,
-        duration: 0.8,
+        s: 0.9,
+        duration: 0.85,
         ease: "power2.in",
         onUpdate: () => {
           reflection.scale.set(reflScale.s, reflScale.s, reflScale.s);
@@ -295,7 +395,7 @@ export default function TwoCamWaterSplash({
       reflStrength,
       {
         value: 0.95,
-        duration: 0.8,
+        duration: 0.85,
         ease: "power2.in",
         onUpdate: () => {
           reflProgram.uniforms.uStrength.value = reflStrength.value;
@@ -304,24 +404,25 @@ export default function TwoCamWaterSplash({
       0
     );
 
-    // 0.8–1.0: Impact & crown splash + FBO impulse
+    // 0.85: Impact & crown splash + FBO impulse
     timeline.call(
       () => {
-        droplet.position.y = -0.4;
+        dropVisible = false;
+        droplet.position.y = -0.5;
         dropProgram.uniforms.uOpacity.value = 0;
         fbo?.inject(0.5, 0.5, 1.35, 0.055);
         fbo?.inject(0.5, 0.5, 0.55, 0.1);
       },
       undefined,
-      0.8
+      0.85
     );
     timeline.fromTo(
       crown,
       { value: 0 },
       { value: 1, duration: 0.12, ease: "power2.out" },
-      0.8
+      0.85
     );
-    timeline.to(crown, { value: 0, duration: 0.28, ease: "power2.in" }, 0.92);
+    timeline.to(crown, { value: 0, duration: 0.28, ease: "power2.in" }, 0.97);
     timeline.to(
       reflStrength,
       {
@@ -332,7 +433,7 @@ export default function TwoCamWaterSplash({
           reflProgram.uniforms.uStrength.value = reflStrength.value;
         },
       },
-      0.8
+      0.85
     );
     timeline.to(
       reflScale,
@@ -344,10 +445,10 @@ export default function TwoCamWaterSplash({
           reflection.scale.set(reflScale.s, reflScale.s, reflScale.s);
         },
       },
-      0.8
+      0.85
     );
-
-    // 1.0–2.4: Surface dive — Camera 2 under the plane looking up
+    // 1.05–2.45: Surface dive — Camera 2 under the plane looking up
+    // y crosses 0 around t ≈ 1.05 + 1.4 * (3.5/6) ≈ 1.87
     timeline.to(
       camState,
       {
@@ -356,22 +457,66 @@ export default function TwoCamWaterSplash({
         duration: 1.4,
         ease: "power2.inOut",
       },
-      1.0
+      1.05
     );
+
+    // 120ms optical meniscus blur + CA pulse at waterline
+    timeline.fromTo(
+      meniscus,
+      { value: 0 },
+      {
+        value: 1,
+        duration: 0.06,
+        ease: "power2.out",
+        onUpdate: () => {
+          const v = meniscus.value;
+          waterProgram.uniforms.uMeniscus.value = v;
+          meniscusProgram.uniforms.uMeniscus.value = v;
+        },
+      },
+      1.82
+    );
+    timeline.to(
+      meniscus,
+      {
+        value: 0,
+        duration: 0.06,
+        ease: "power2.in",
+        onUpdate: () => {
+          const v = meniscus.value;
+          waterProgram.uniforms.uMeniscus.value = v;
+          meniscusProgram.uniforms.uMeniscus.value = v;
+        },
+      },
+      1.88
+    );
+
     timeline.to(
       underwater,
       {
         value: 1,
-        duration: 0.55,
+        duration: 0.5,
         ease: "sine.in",
         onUpdate: () => {
           waterProgram.uniforms.uUnderwater.value = underwater.value;
         },
       },
-      1.15
+      1.2
+    );
+    timeline.to(
+      shafts,
+      {
+        value: 1,
+        duration: 0.55,
+        ease: "sine.out",
+        onUpdate: () => {
+          waterProgram.uniforms.uShaftStrength.value = shafts.value;
+        },
+      },
+      1.25
     );
 
-    // Shockwave opens the optical hole + DOM rises
+    // Shockwave opens Snell's Window + DOM rises
     timeline.call(
       () => {
         onRevealRef.current?.();
@@ -385,27 +530,27 @@ export default function TwoCamWaterSplash({
         }
       },
       undefined,
-      1.15
+      1.2
     );
     timeline.fromTo(
       shock,
-      { radius: 0, strength: 0, width: 0.02 },
+      { radius: 0, strength: 0, width: 0.018 },
       {
         radius: 1.55,
-        strength: 1.25,
-        width: 0.05,
-        duration: 1.25,
+        strength: 1.35,
+        width: 0.042,
+        duration: 1.3,
         ease: "power3.out",
       },
-      1.15
+      1.2
     );
     timeline.to(
       shock,
       { strength: 0, duration: 0.45, ease: "power2.in" },
-      2.05
+      2.15
     );
 
-    // 2.4–3.0: Settle & cleanup
+    // 2.5–3.1: Settle & cleanup
     const settle = { v: 0 };
     timeline.to(
       settle,
@@ -415,7 +560,7 @@ export default function TwoCamWaterSplash({
         ease: "power2.inOut",
         onUpdate: () => fbo?.setSettle(settle.v),
       },
-      2.4
+      2.5
     );
     timeline.to(
       curtain,
@@ -427,20 +572,24 @@ export default function TwoCamWaterSplash({
           waterProgram.uniforms.uCurtainAlpha.value = curtain.value;
         },
       },
-      2.55
+      2.65
     );
-    timeline.call(() => {
-      if (menu) menu.classList.remove("is-under-curtain");
-      finish({ mark: true, loseGl: renderer?.gl ?? null });
-    }, undefined, 3.0);
+    timeline.call(
+      () => {
+        if (menu) menu.classList.remove("is-under-curtain");
+        finish({ mark: true, loseGl: renderer?.gl ?? null });
+      },
+      undefined,
+      3.1
+    );
 
-    // ── Render loop — lookAt every frame (no gimbal flip) ───────
+    // ── Render loop ────────────────────────────────────────────
     const tick = (t: number) => {
-      if (disposed || !renderer || !fbo) return;
+      if (disposed || !renderer || !fbo || !sceneTarget) return;
       raf = requestAnimationFrame(tick);
 
-      // Prevent camera gimbal lock through the surface plane
       camera.position.set(0, camState.y, camState.z);
+      // Always aim at the impact point — drop rides the screen-center ray
       camera.lookAt([0, 0, 0]);
 
       waterProgram.uniforms.uTime.value = t * 0.001;
@@ -452,13 +601,30 @@ export default function TwoCamWaterSplash({
 
       fbo.step();
 
-      // Opaque clear until the shockwave opens — then let the DOM show through
+      // Always clear to deep navy — never a black frame at the waterline
       const clearA = shock.radius > 0.02 ? 0 : 1;
-      gl.clearColor(0.027, 0.043, 0.078, clearA);
-      renderer.render({ scene, camera });
+      gl.clearColor(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], clearA);
+
+      // Pass 1: scene without droplet → refraction plate
+      const prevVisible = droplet.visible;
+      droplet.visible = false;
+      renderer.render({ scene, camera, target: sceneTarget });
+      droplet.visible = prevVisible && dropVisible;
+
+      dropProgram.uniforms.tScene.value = sceneTarget.texture;
+      dropProgram.uniforms.uHasScene.value = 1;
+      meniscusProgram.uniforms.tMap.value = sceneTarget.texture;
+
+      if (meniscus.value > 0.001) {
+        // Pass 2: full scene into target, then meniscus composite to screen
+        renderer.render({ scene, camera, target: sceneTarget });
+        gl.clearColor(OBSIDIAN[0], OBSIDIAN[1], OBSIDIAN[2], clearA);
+        renderer.render({ scene: meniscusMesh });
+      } else {
+        renderer.render({ scene, camera });
+      }
     };
 
-    // Drop the opaque boot fill once WebGL is painting the curtain
     mount.classList.remove("is-booting");
 
     raf = requestAnimationFrame(tick);
@@ -474,7 +640,7 @@ export default function TwoCamWaterSplash({
         gsap.set(menu, { clearProps: "opacity,transform,scale" });
       }
       fbo?.dispose();
-      // loseContext only on successful finish; soft cleanup on unmount
+      sceneTarget = null;
     };
   }, [boot, visible, finish, menuSelector]);
 
@@ -488,10 +654,7 @@ export default function TwoCamWaterSplash({
       aria-hidden="true"
       role="presentation"
     >
-      <canvas
-        ref={canvasRef}
-        className="two-cam-splash__canvas"
-      />
+      <canvas ref={canvasRef} className="two-cam-splash__canvas" />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { experience } from "@/lib/experience-store";
+import { IMPACT, type Shot } from "./splash/dive";
 import {
   fluidUpdateShader,
   quadVertexShader,
@@ -17,22 +18,34 @@ const SETTINGS = {
   scale: 0.045,
   viscosity: 0.89,
   decay: 0.985,
-  distortionStrength: 0.065,
-  aberration: 0.004,
-  lightIntensity: 0.18,
-  specularPower: 7.2,
 } as const;
 
 const RESOLUTION = 512;
 const INJECT_SLOTS = 8;
 const INJECT_MAX_AGE = 0.08;
 
-type Props = {
-  paused?: boolean;
-};
+// A repeatable two-channel noise tile for both wind layers. Mips filter the
+// finest ripples at grazing angles without extra per-frame simulation passes.
+function createWindNoise() {
+  const size = 128;
+  const data = new Uint8Array(size * size * 2);
+  let seed = 149;
+  for (let i = 0; i < data.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    data[i] = seed >>> 23;
+  }
+  const noise = new THREE.DataTexture(data, size, size, THREE.RGFormat);
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.magFilter = THREE.LinearFilter;
+  noise.minFilter = THREE.LinearMipmapLinearFilter;
+  noise.generateMipmaps = true;
+  noise.needsUpdate = true;
+  return noise;
+}
 
-export default function WaterSurface({ paused = false }: Props) {
-  const { gl, viewport } = useThree();
+export default function WaterSurface({ shot }: { shot: Shot }) {
+  const gl = useThree((state) => state.gl);
+  const windNoise = useMemo(() => createWindNoise(), []);
   const displayMat = useRef<THREE.ShaderMaterial>(null);
   const pingPongRef = useRef(0);
   const prevPointer = useRef({ x: 0.5, y: 0.5 });
@@ -61,7 +74,7 @@ export default function WaterSurface({ paused = false }: Props) {
     []
   );
 
-  const fluidMaterial = useMemo(
+  const simulation = useMemo(
     () =>
       new THREE.ShaderMaterial({
         vertexShader: quadVertexShader,
@@ -89,62 +102,63 @@ export default function WaterSurface({ paused = false }: Props) {
     []
   );
 
+  const simulationRef = useRef(simulation);
   const displayUniforms = useMemo(
     () => ({
       uDisplacement: { value: renderTargets[0].texture },
-      uDistortionStrength: { value: SETTINGS.distortionStrength },
-      uAberration: { value: SETTINGS.aberration },
-      uLightIntensity: { value: SETTINGS.lightIntensity },
-      uSpecularPower: { value: SETTINGS.specularPower },
+      uWind: { value: windNoise },
+      uAge: { value: -2 },
+      uFall: { value: 0 },
+      uLive: { value: false },
       uResolution: { value: new THREE.Vector2(RESOLUTION, RESOLUTION) },
       uTime: { value: 0 },
       uDive: { value: 0 },
       uScroll: { value: 0 },
-      uDeepColor: { value: new THREE.Color("#02141c") },
-      uShallowColor: { value: new THREE.Color("#0e6a7e") },
-      uHighlight: { value: new THREE.Color("#a8e4f0") },
     }),
-    [renderTargets]
+    [renderTargets, windNoise]
   );
 
   useEffect(() => {
     renderTargets.forEach((rt) => {
       gl.setRenderTarget(rt);
-      gl.setClearColor(0x000000, 0);
       gl.clear();
     });
     gl.setRenderTarget(null);
   }, [gl, renderTargets]);
 
   useEffect(() => {
-    const mesh = new THREE.Mesh(quadGeometry, fluidMaterial);
+    simulationRef.current = simulation;
+    const mesh = new THREE.Mesh(quadGeometry, simulation);
     offscreenScene.add(mesh);
     return () => {
       offscreenScene.remove(mesh);
     };
-  }, [quadGeometry, fluidMaterial, offscreenScene]);
+  }, [quadGeometry, simulation, offscreenScene]);
 
   useEffect(() => {
     return () => {
       renderTargets.forEach((rt) => rt.dispose());
+      windNoise.dispose();
       quadGeometry.dispose();
-      fluidMaterial.dispose();
+      simulation.dispose();
     };
-  }, [renderTargets, quadGeometry, fluidMaterial]);
+  }, [renderTargets, quadGeometry, simulation, windNoise]);
 
   useFrame(() => {
     const t = performance.now() / 1000;
-    experience.pruneRipples(t);
-    experience.setWaveOffset(Math.sin(t * 0.55) * 6 + Math.sin(t * 0.23) * 3);
-
     const mat = displayMat.current;
     if (mat) {
+      mat.uniforms.uAge.value = shot.time - IMPACT;
+      mat.uniforms.uFall.value = shot.fall;
+      mat.uniforms.uLive.value = experience.waterLive;
       mat.uniforms.uTime.value = t;
       mat.uniforms.uDive.value = experience.diveProgress;
       mat.uniforms.uScroll.value = experience.scrollY * 0.002;
     }
 
-    if (paused) return;
+    if (!experience.waterLive) return;
+    experience.pruneRipples(t);
+    experience.setWaveOffset(Math.sin(t * 0.55) * 6 + Math.sin(t * 0.23) * 3);
 
     const mx = experience.pointer.x;
     const my = 1.0 - experience.pointer.y;
@@ -154,10 +168,7 @@ export default function WaterSurface({ paused = false }: Props) {
     const dy = my - prevPointer.current.y;
     const velocity = active ? Math.hypot(dx, dy) : 0;
 
-    fluidMaterial.uniforms.uViscosity.value = SETTINGS.viscosity;
-    fluidMaterial.uniforms.uDecay.value = SETTINGS.decay;
-    fluidMaterial.uniforms.uRadius.value = SETTINGS.scale;
-    fluidMaterial.uniforms.uIntensity.value = SETTINGS.intensity;
+    const fluidMaterial = simulationRef.current;
     fluidMaterial.uniforms.uMouse.value.set(mx, my);
     fluidMaterial.uniforms.uPrevMouse.value.set(
       prevPointer.current.x,
@@ -217,14 +228,15 @@ export default function WaterSurface({ paused = false }: Props) {
   });
 
   return (
-    <mesh scale={[viewport.width, viewport.height, 1]}>
-      <planeGeometry args={[1, 1, 1, 1]} />
+    <mesh frustumCulled={false} renderOrder={-1}>
+      <planeGeometry args={[2, 2]} />
       <shaderMaterial
         ref={displayMat}
         vertexShader={waterVertexShader}
         fragmentShader={waterFragmentShader}
         uniforms={displayUniforms}
-        transparent
+        toneMapped={false}
+        depthTest={false}
         depthWrite={false}
       />
     </mesh>

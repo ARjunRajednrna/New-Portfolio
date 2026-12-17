@@ -71,117 +71,238 @@ void main() {
 }
 `;
 
-export const waterVertexShader = /* glsl */ `
-varying vec2 vUv;
-
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+// Shared by the ballistic spray and the water surface: xz landing point and
+// flight duration. The smaller waves start exactly where the heavy drops land.
+export const splashLandings = /* glsl */ `
+vec3 landing(float i) {
+  float angle = .42 + i*2.4;
+  float reach = 1.18 + .94*fract(.62*i+.23);
+  return vec3(vec2(cos(angle),sin(angle))*reach, .38 + .066*i);
 }
 `;
 
-/** Distorts a procedural ocean field using the fluid heightmap */
+export const waterVertexShader = /* glsl */ `
+uniform float uAge;
+varying vec3 vBead;
+varying vec2 vUv;
+varying vec3 vRay;
+varying vec3 vRight;
+varying vec3 vUp;
+void main() {
+  vUv = uv;
+  // Unproject the film plane through the same camera used by the crown and spray.
+  vRight = vec3(1.,0.,0.) * mat3(viewMatrix) / projectionMatrix[0][0];
+  vUp = vec3(0.,1.,0.) * mat3(viewMatrix) / projectionMatrix[1][1];
+  vRay = vec3(0.,0.,-1.) * mat3(viewMatrix) + position.x*vRight + position.y*vUp;
+  // The bead separates from the tip of the rebound column, then falls back.
+  float dt = clamp(uAge-.55,-.3,.31);
+  vec4 bead = projectionMatrix * viewMatrix * vec4(.11*dt,1.12-12.*dt*dt,0.,1.);
+  vBead = vec3(bead.xy, .096*projectionMatrix[1][1]) / max(bead.w,.1);
+  gl_Position = vec4(position.xy, 0., 1.);
+}
+`;
+
 export const waterFragmentShader = /* glsl */ `
 uniform sampler2D uDisplacement;
-uniform float uDistortionStrength;
-uniform float uAberration;
-uniform float uLightIntensity;
-uniform float uSpecularPower;
+uniform sampler2D uWind;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uDive;
 uniform float uScroll;
-uniform vec3 uDeepColor;
-uniform vec3 uShallowColor;
-uniform vec3 uHighlight;
-
+uniform float uAge;
+uniform float uFall;
+uniform bool uLive;
+varying vec3 vBead;
 varying vec2 vUv;
+varying vec3 vRay;
+varying vec3 vRight;
+varying vec3 vUp;
 
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+const vec3 ice = vec3(.77,.94,1.);
+const vec3 navy = vec3(.025,.074,.122);
+float bell(float x) { return exp(-x*x); }
+
+${splashLandings}
+
+vec2 wake(vec2 p, float age, float speed, float width) {
+  if (age < 0. || age > .65) return vec2(0.);
+  float r = length(p);
+  float x = (r - age*speed) / (width + .06*age);
+  return -p / max(r,.001) * x * bell(x) * (1.-smoothstep(.08,.65,age));
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+vec2 fbm(vec2 uv) {
+  return (texture2D(uWind,uv).rg - .5)
+       + (texture2D(uWind,uv*2.07).rg - .5)*.5
+       + (texture2D(uWind,uv*4.13).rg - .5)*.25;
 }
 
-float caustic(vec2 uv, float t) {
-  float c = 0.0;
-  c += noise(uv * 3.0 + t * 0.15);
-  c += noise(uv * 5.5 - t * 0.22) * 0.5;
-  c += noise(uv * 9.0 + vec2(t * 0.1, -t * 0.13)) * 0.25;
-  return pow(smoothstep(0.35, 0.85, c), 2.2);
+// Wind-driven slopes, with the finer wavelengths filtered out at the horizon.
+vec2 slope(vec2 p) {
+  float t = uTime * .46;
+  vec2 q = p + .21 * sin(p.yx * 2.7 + t) + .11*cos(p*3.8-t);
+  vec2 a = sin(q * vec2(3.7, 6.) + q.yx * 1.5 + t);
+  vec2 b = cos(q * vec2(8., 16.) - q.yx * 3. + t * 1.4 + 1.2*a);
+  vec2 wind = fbm(q*vec2(.043,.11) + t*vec2(.009,-.024));
+  vec2 chop = fbm(p.yx*vec2(.23,.09) + .003*a + t*vec2(.017,.01));
+  return a * .029 + b * .015 + wind * .042 + chop * .021;
 }
 
-vec3 calculateNormal(vec2 uv, float strength) {
-  vec2 texel = 1.0 / uResolution;
-  float left = texture2D(uDisplacement, uv + vec2(-texel.x, 0.0)).r;
-  float right = texture2D(uDisplacement, uv + vec2(texel.x, 0.0)).r;
-  float top = texture2D(uDisplacement, uv + vec2(0.0, texel.y)).r;
-  float bottom = texture2D(uDisplacement, uv + vec2(0.0, -texel.y)).r;
-
-  vec3 normal;
-  normal.x = (left - right) * strength;
-  normal.y = (bottom - top) * strength;
-  normal.z = 1.0;
-  return normalize(normal);
+// The same submerged light field stays visible through the moving interface.
+float caustics(vec3 ray) {
+  float t = uTime * .19;
+  vec2 c = ray.xy * vec2(10., 15.) + cameraPosition.xy * 1.2
+         + vec2(t*.21, t*.37 + uScroll*.35 + cameraPosition.z);
+  c += 1.1*sin(c.yx*.71+t) + .38*cos(c*.95-t);
+  return bell((sin(c.x) + cos(c.y) + .43*sin(c.x+c.y+t))*19.);
 }
 
-vec3 sampleOcean(vec2 uv) {
-  float depth = smoothstep(0.0, 1.0, uv.y + noise(uv * 2.4 + uTime * 0.04) * 0.08);
-  depth = mix(depth, 1.0 - length(uv - 0.5) * 0.55, 0.35);
-  vec3 base = mix(uDeepColor, uShallowColor, depth);
+vec3 surface(vec3 ray) {
+  float travel = max(cameraPosition.y, .12) / max(-ray.y, .025);
+  vec2 p = cameraPosition.xz + ray.xz * travel;
+  float r = length(p);
+  vec2 n = slope(p) * (1. - smoothstep(7., 21., travel));
+  float ridge = 0.;
+  float crest = 0.;
+  float pit = 0.;
+  if (uAge > 0. && uAge < 1.45) {
+    float width = .083 + .08*uAge;
+    float x = (r + .24*n.y - .17 - 6.35*uAge) / width;
+    float decay = 1. - smoothstep(.68, 1.45, uAge);
+    // Opposite slopes on the two sides of one traveling crest bend light in
+    // opposite directions. The ring has no emissive outline.
+    ridge = -x * bell(x) * decay;
+    crest = bell(x * 2.5) * decay;
+    float craterRadius = .25 + .46 * smoothstep(0., .52, uAge);
+    float cavity = smoothstep(0., .09, uAge) * (1. - smoothstep(.18, .44, uAge));
+    pit = cavity * bell(r / craterRadius);
+    float wall = cavity * bell((r - craterRadius) * 8.);
+    n += p / max(.001,r) * (wall * .63 + pit * r + .91*ridge);
+    if (r < 3.5 && uAge > .24) {
+      n += .48*wake(p,uAge-.24,4.2,.11);
+      n += .38*wake(p,uAge-.85,3.6,.066);
+      for (int i=0; i<6; i++) {
+        vec3 hit = landing(float(i));
+        n += .34*wake(p-hit.xy, uAge-.09-hit.z, 2.05,.048);
+      }
+    }
+  }
+  vec3 reflected = reflect(ray, normalize(vec3(-n.x,1.,-n.y)));
+  // Soft overhead strip reflected on the facets, not a flat blue specular wash.
+  float strip = bell((reflected.y - .54) * 19.) * bell(reflected.x * 3.);
+  float sheen = bell((reflected.y - .48) * 4.) * bell(reflected.x * 2.1);
+  vec3 col = navy * (.66 + .55*(1. + ray.y));
+  vec3 transmitted = refract(ray, normalize(vec3(-n.x,1.,-n.y)), .75);
+  col += vec3(.013,.045,.056) * caustics(transmitted);
+  col += vec3(.08,.20,.26)*sheen + ice*strip*.43;
+  float grazing = 1. - smoothstep(.03,.49,abs(reflected.y));
+  float flank = bell((abs(reflected.x)-.48)*12.);
+  col += ice * (grazing*.46 + flank*.31 + crest*.078) * min(1.,abs(ridge)*5.+crest);
+  col *= 1. - .63*pit;
+  return mix(col, navy + vec3(.025,.085,.125), smoothstep(9., 28., travel));
+}
 
-  // Higher-frequency detail so refraction reads like the mouse-effects demos
-  float bands = noise(uv * vec2(14.0, 3.5) + vec2(uTime * 0.03, uScroll));
-  base = mix(base, uShallowColor * 1.15, bands * 0.18);
+vec3 drop(vec3 water, vec2 screen) {
+  float aspect = length(vRight)/length(vUp);
+  bool rebound = uAge > .3;
+  float sink = smoothstep(.0,.074,uAge);
+  float stretch = uFall + .065*sin(uAge*19.)*(1.-uFall);
+  vec2 center = vec2(0., .424*(1.-uFall) - .032*sink);
+  vec2 size = (.06/1.35) * mix(vec2(1.),vec2(.85,1.35),stretch);
+  if (rebound) {
+    center = .5*vBead.xy*vec2(aspect,1.);
+    size = .5*vBead.z*vec2(.93,1.09)*smoothstep(.36,.45,uAge)
+         * (1.-smoothstep(.83,.87,uAge));
+    stretch = .15;
+  } else {
+    size *= vec2(1.+.67*sink,1.-sink);
+    vec2 mirror = (screen + vec2(0.,center.y*.71+.081)) / vec2(size.x,.031);
+    mirror.y += .12*sin(11.*mirror.x + 14.*mirror.y + uTime);
+    float reflection = .20*bell((length(mirror)-.87)*6.)
+                     + .23*bell((mirror.x+.38)*5.)*bell((mirror.y+.45)*7.);
+    water += ice*reflection*(1.-sink);
+  }
+  vec2 q = (screen-center) / max(size, vec2(.0001));
+  // Surface tension rounds the base while the upper shoulder narrows in flight.
+  q.x *= 1. + .16*stretch*q.y + .024*sin(5.*q.y + uAge*14.);
+  float d = dot(q,q);
+  if (d >= 1.) return water;
+  vec3 N = normalize(vec3(q.x,q.y*size.x/max(.0001,size.y)+.13*stretch*q.x*q.x,sqrt(1.-d)));
+  float fresnel = pow(1. - N.z, 3.);
+  // Bend the ray on entry and again on exit. The inverted strip of sky at
+  // the base follows the actual surface highlights as the droplet falls.
+  vec3 I = vec3(0.,0.,-1.);
+  vec3 through = refract(I, N, 1./1.333);
+  vec3 exitNormal = normalize(N - 2.*dot(N,through)*through);
+  vec3 outRay = refract(through,-exitNormal,1.333);
+  vec3 lens = normalize(vRay + .99*(outRay.x*vRight/aspect + outRay.y*vUp));
+  vec3 glass = .85*surface(lens) + .15*navy;
+  vec3 R = reflect(I,N);
+  float key = bell((R.x+.47)*3.4)*bell((R.y-.69)*14.)*smoothstep(-.1,.25,R.z);
+  float side = bell((R.x-.81)*19.)*bell((R.y-.17)*2.6);
+  float focus = bell((length(q-vec2(.06,.11))-.97)*25.) * smoothstep(.3,.86,-q.y);
+  glass += vec3(.22,.53,.64)*bell((d-.84)*8.)*(.56-.40*q.x);
+  glass += ice*(1.6*fresnel + key*1.38 + side*.46 + focus*.92);
+  return mix(water,glass,1.-smoothstep(.95,1.,d));
+}
 
-  float cau = caustic(uv * 2.2 + vec2(uScroll * 0.15, uTime * 0.02), uTime);
-  base += uHighlight * cau * 0.28;
-
-  float grain = (hash(uv * 240.0 + uTime) - 0.5) * 0.035;
-  base += grain;
-
-  float vig = smoothstep(1.15, 0.28, length(uv - 0.5));
-  base *= 0.55 + vig * 0.55;
-  return base;
+vec3 depths(vec3 ray, vec2 screen) {
+  vec2 p = screen;
+  float light = 0.;
+  if (uLive) {
+    vec2 dx = vec2(1./uResolution.x, 0.);
+    vec2 gradient = vec2(
+      texture2D(uDisplacement,vUv-dx).r - texture2D(uDisplacement,vUv+dx).r,
+      texture2D(uDisplacement,vUv-dx.yx).r - texture2D(uDisplacement,vUv+dx.yx).r);
+    vec2 normal = normalize(vec3(gradient*50.,1.)).xy;
+    p += normal * .065;
+    light = .14*length(normal);
+  }
+  float t = uTime * .19;
+  float top = smoothstep(-.62, .76, ray.y);
+  vec3 col = mix(vec3(.009,.038,.092), vec3(.035,.23,.35), top);
+  col += vec3(.12,.48,.60) * (.09 * caustics(ray + vec3(p-screen,0.)) + light);
+  // Rays converge overhead as the observer looks back through the surface.
+  vec2 beam = ray.xz / (.62 + .38*ray.y);
+  float shafts = sin(beam.x*15.+beam.y*6.+t) + .46*sin(beam.x*39.-t);
+  col += vec3(.023,.095,.125) * top * (.65 + .35*shafts);
+  if (ray.y > .75) {
+    vec2 uv = ray.xz / ray.y;
+    vec2 waves = slope(uv*3. + cameraPosition.xz);
+    float radius = min(.405, .42 * length(vRight)/length(vUp));
+    float edge = length(uv + waves*.49) - radius;
+    vec3 sky = vec3(.14,.35,.44) + ice * (.11 + waves.y*1.65);
+    float shimmer = bell((waves.x+.014)*46.) * bell((waves.y-.01)*30.);
+    col += (sky + ice*.21*shimmer) * (1. - smoothstep(-.018,.008,edge));
+    col += vec3(.32,.45,.49)*vec3(bell((edge+.004)*105.),bell(edge*105.),bell((edge-.004)*105.));
+    col += vec3(.08,.19,.24) * bell(edge*11.);
+  }
+  return col * (1. - uDive*.52);
 }
 
 void main() {
-  vec3 normal = calculateNormal(vUv, 50.0);
-  float normalDeviation = length(normal.xy);
-
-  vec2 refraction = normal.xy * uDistortionStrength;
-  vec2 distortedUv = clamp(vUv + refraction, 0.001, 0.999);
-
-  float aberrationAmount = uAberration * (abs(normal.x) + abs(normal.y));
-  vec3 colorR = sampleOcean(distortedUv + vec2(aberrationAmount, 0.0));
-  vec3 colorG = sampleOcean(distortedUv);
-  vec3 colorB = sampleOcean(distortedUv - vec2(aberrationAmount, 0.0));
-  vec3 color = vec3(colorR.r, colorG.g, colorB.b);
-
-  float rippleMask = smoothstep(0.01, 0.1, normalDeviation);
-
-  vec3 lightDir = normalize(vec3(0.5, 0.5, 1.0));
-  vec3 viewDir = vec3(0.0, 0.0, 1.0);
-  vec3 halfDir = normalize(lightDir + viewDir);
-
-  float specular = pow(max(dot(normal, halfDir), 0.0), uSpecularPower);
-  specular *= uLightIntensity * rippleMask;
-  color += vec3(specular) * uHighlight;
-
-  float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.0);
-  color += uHighlight * fresnel * uLightIntensity * 0.12 * rippleMask;
-
-  color = mix(color, uDeepColor * 0.35, uDive * 0.85);
-
-  gl_FragColor = vec4(color, 0.96);
+  vec3 ray = normalize(vRay);
+  vec2 screen = (vUv-.5)*vec2(length(vRight)/length(vUp),1.);
+  // Height at the front of the lens: a moving curved boundary, not an opacity tween.
+  float line = cameraPosition.y + .90*vRay.y +
+    .032*sin(13.*screen.x + uTime*5.) + .014*sin(31.*screen.x - uTime*7.);
+  ray.y += .084 * bell(line*17.) * sin(9.*screen.x + 30.*line);
+  ray = normalize(ray);
+  vec3 col;
+  if (line > 0.) {
+    col = surface(ray);
+    if ((uAge >= -1.301 && uAge < .074) || (uAge > .36 && uAge < .87)) {
+      col = drop(col,screen);
+    }
+  } else {
+    col = depths(ray,screen);
+  }
+  // At the plunge speed the lens traverses this 0.98-unit band in 120ms.
+  float pulse = 1. - smoothstep(.08,.49,abs(cameraPosition.y));
+  vec3 fringe = vec3(line) + vec3(.004,0.,-.004)*pulse;
+  float focus = mix(92.,46.,pulse);
+  col += ice * (.50*exp(-fringe*fringe*focus*focus) + .105*bell(line*21.));
+  col *= 1. - .30*smoothstep(.29,1.15,length(screen));
+  gl_FragColor = vec4(col,1.);
 }
 `;

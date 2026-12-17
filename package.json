@@ -2,8 +2,15 @@
   "name": "my-portfolio",
   "version": "0.1.0",
   "private": true,
+  "overrides": {
+    "vite": {
+      "rollup": "npm:@rollup/wasm-node@4.71.1"
+    }
+  },
   "scripts": {
     "dev": "next dev",
+    "dev:wave": "vite wave-example",
+    "build:wave": "vite build wave-example --outDir ../build/wave",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
@@ -30,7 +37,9 @@
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
+    "rollup": "npm:@rollup/wasm-node@4.71.1",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "^7.3.8"
   }
 }

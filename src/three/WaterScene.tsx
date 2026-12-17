@@ -1,7 +1,9 @@
 "use client";
 
-import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useRef } from "react";
+import { experience } from "@/lib/experience-store";
+import { createSurgePass, isMoving, lightGraphics, portfolioSurge } from "@/surge/surgePass";
 import DiveEffects from "./splash/DiveEffects";
 import type { Shot } from "./splash/dive";
 import WaterSurface from "@/three/WaterSurface";
@@ -9,14 +11,51 @@ import WaterSurface from "@/three/WaterSurface";
 type Props = {
   shot: Shot;
   onReady: () => void;
+  live: boolean;
 };
 
-function SceneContent({ shot, onReady }: Props) {
+function SceneContent({ shot, onReady, live }: Props) {
   const frames = useRef(0);
-  useFrame(() => {
-    // All three materials draw even when the splash geometry is collapsed.
+  const renderer = useThree(state => state.gl);
+  const invalidate = useThree(state => state.invalidate);
+  const overlay = useRef<ReturnType<typeof createSurgePass> | null>(null);
+  useEffect(() => {
+    renderer.resetState();
+    const pass = createSurgePass(renderer.domElement, true);
+    overlay.current = pass;
+    renderer.resetState();
+    return () => {
+      overlay.current = null;
+      pass.dispose();
+    };
+  }, [renderer]);
+
+  useEffect(() => {
+    if (!live) return;
+    const lite = lightGraphics();
+    let last = 0;
+    let id = 0;
+    function tick(now: number) {
+      const active = now < experience.rippleUntil || isMoving(portfolioSurge);
+      const fps = active ? (lite ? 30 : 60) : (lite ? 15 : 24);
+      if (now - last >= 1000 / fps - 1) {
+        invalidate();
+        last = now;
+      }
+      id = requestAnimationFrame(tick);
+    }
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [invalidate, live]);
+
+  useFrame(({ gl, scene, camera }) => {
+    gl.render(scene, camera);
+    if (live && overlay.current && isMoving(portfolioSurge)) {
+      overlay.current.draw(portfolioSurge, performance.now()/1000);
+      gl.resetState();
+    }
     if (++frames.current === 3) onReady();
-  });
+  }, 1);
   return (
     <>
       <DiveEffects shot={shot} />
@@ -25,20 +64,22 @@ function SceneContent({ shot, onReady }: Props) {
   );
 }
 
-export default function WaterScene({ shot, onReady }: Props) {
-  const budget = Math.sqrt(1_850_000 / (window.innerWidth * window.innerHeight));
+export default function WaterScene({ shot, onReady, live }: Props) {
+  const lite = lightGraphics();
+  const budget = Math.sqrt((lite ? 650_000 : 1_850_000) / (window.innerWidth * window.innerHeight));
   return (
     <Canvas
+      frameloop={live ? "demand" : "always"}
       camera={{ position: [0, 3.4, 3.4], fov: 60, near: 0.025, far: 60 }}
-      dpr={Math.min(window.devicePixelRatio || 1, 1.5, budget)}
+      dpr={Math.min(window.devicePixelRatio || 1, lite ? 1 : 1.5, budget)}
       gl={{
         antialias: false,
-        alpha: false,
-        powerPreference: "high-performance",
+        alpha: true,
+        powerPreference: lite ? "low-power" : "high-performance",
       }}
       style={{ width: "100%", height: "100%" }}
     >
-      <SceneContent shot={shot} onReady={onReady} />
+      <SceneContent shot={shot} onReady={onReady} live={live} />
     </Canvas>
   );
 }

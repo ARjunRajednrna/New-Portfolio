@@ -64,6 +64,7 @@ export function createWaterAudio(): WaterAudioControls {
 
   const setEnabled = (on: boolean) => {
     enabled = on;
+    if (!on && !ctx) return;
     const audio = ensure();
     if (!audio || !master) return;
     const now = audio.currentTime;
@@ -153,6 +154,7 @@ export function createWaterAudio(): WaterAudioControls {
   };
 
   const underwater = () => {
+    if (!enabled && !ctx) return;
     const audio = ensure();
     if (!audio || !master) return;
     const source = audio.createBufferSource();

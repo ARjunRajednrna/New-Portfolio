@@ -1,11 +1,7 @@
-import Hero from "@/components/sections/Hero";
+import Portfolio from "@/components/Portfolio";
 
 export const instant = false;
 
 export default function Home() {
-  return (
-    <main>
-      <Hero />
-    </main>
-  );
+  return <Portfolio />;
 }

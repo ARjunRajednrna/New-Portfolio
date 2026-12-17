@@ -2,6 +2,7 @@
 
 import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
+import Lenis from "lenis";
 import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
@@ -39,6 +40,22 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
 
   const diveTo = useCallback(
     (href: string) => {
+      if (pathname === "/") {
+        const target = document.getElementById(href.slice(1) || "home");
+        if (target) {
+          const lenis = Lenis.get(document.documentElement);
+          if (lenis) {
+            lenis.scrollTo(target, {
+              duration: 1.25, easing: (t) => .5 - .5 * Math.cos(Math.PI * t),
+              onComplete: () => target.focus({ preventScroll: true }),
+            });
+          } else {
+            target.scrollIntoView({ behavior: "instant" });
+            target.focus({ preventScroll: true });
+          }
+          return;
+        }
+      }
       if (busy || href === pathname) return;
       setBusy(true);
       pending.current = href;

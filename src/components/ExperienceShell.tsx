@@ -40,12 +40,13 @@ export default function ExperienceShell({
     experience.setPhase("ready");
   }, [shot]);
 
-  useLenis(ready);
+  useLenis(ready && reduced === false);
 
   return (
     <PageTransitionProvider>
       <WaterBackground
         enabled={reduced === false}
+        live={ready}
         shot={shot}
         onReady={() => setWarmed(true)}
         onFailure={complete}
@@ -68,7 +69,7 @@ export default function ExperienceShell({
           onComplete={complete}
         />
       )}
-      {ready && <CursorRipples />}
+      {reduced === false && <CursorRipples showCursor={ready} />}
     </PageTransitionProvider>
   );
 }

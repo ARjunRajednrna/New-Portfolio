@@ -2,7 +2,8 @@
 
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
-import { DoubleSide, MathUtils, ShaderMaterial, Vector2 } from "three";
+import { DoubleSide, MathUtils, ShaderMaterial, Vector2, type Group } from "three";
+import { lightGraphics } from "@/surge/surgePass";
 import { splashLandings } from "../shaders/waterShaders";
 import { IMPACT, type Shot } from "./dive";
 
@@ -141,7 +142,7 @@ void main() {
 `;
 
 function particleSeeds() {
-  const values = new Float32Array(720 * 3);
+  const values = new Float32Array((lightGraphics() ? 380 : 720) * 3);
   let seed = 71;
   for (let i = 0; i < values.length; i++) {
     seed = (seed * 16807) % 2147483647;
@@ -152,6 +153,7 @@ function particleSeeds() {
 
 export default function DiveEffects({ shot }: { shot: Shot }) {
   const seeds = useMemo(() => particleSeeds(), []);
+  const sheets = useRef<Group>(null);
   const crown = useRef<ShaderMaterial>(null);
   const jet = useRef<ShaderMaterial>(null);
   const spray = useRef<ShaderMaterial>(null);
@@ -166,6 +168,7 @@ export default function DiveEffects({ shot }: { shot: Shot }) {
     const shake = age > 0 && age < .28 ? .033 * (1 - age / .28) ** 2 : 0;
     camera.position.set(shake * Math.sin(age * 97), shot.y + shake * Math.sin(age * 135), shot.z);
     camera.rotation.x = MathUtils.degToRad(shot.pitch);
+    if (sheets.current) sheets.current.visible = age < .77;
     if (!crown.current || !jet.current || !spray.current) return;
     crown.current.uniforms.uAge.value = age;
     jet.current.uniforms.uAge.value = age;
@@ -176,23 +179,25 @@ export default function DiveEffects({ shot }: { shot: Shot }) {
 
   return (
     <>
-      <mesh frustumCulled={false}>
-        <planeGeometry args={[1, 1, 64, 32]} />
-        <shaderMaterial
-          ref={jet}
-          defines={{ REBOUND: 1 }}
-          uniforms={uniforms} vertexShader={crownVertex} fragmentShader={crownFragment}
-          transparent depthWrite={false} side={DoubleSide} forceSinglePass
-        />
-      </mesh>
-      <mesh frustumCulled={false}>
-        <planeGeometry args={[1, 1, 256, 8]} />
-        <shaderMaterial
-          ref={crown}
-          uniforms={uniforms} vertexShader={crownVertex} fragmentShader={crownFragment}
-          transparent depthWrite={false} side={DoubleSide} forceSinglePass
-        />
-      </mesh>
+      <group ref={sheets}>
+        <mesh frustumCulled={false}>
+          <planeGeometry args={[1, 1, 64, 32]} />
+          <shaderMaterial
+            ref={jet}
+            defines={{ REBOUND: 1 }}
+            uniforms={uniforms} vertexShader={crownVertex} fragmentShader={crownFragment}
+            transparent depthWrite={false} side={DoubleSide} forceSinglePass
+          />
+        </mesh>
+        <mesh frustumCulled={false}>
+          <planeGeometry args={[1, 1, 256, 8]} />
+          <shaderMaterial
+            ref={crown}
+            uniforms={uniforms} vertexShader={crownVertex} fragmentShader={crownFragment}
+            transparent depthWrite={false} side={DoubleSide} forceSinglePass
+          />
+        </mesh>
+      </group>
       <points frustumCulled={false} renderOrder={1}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[seeds, 3]} />

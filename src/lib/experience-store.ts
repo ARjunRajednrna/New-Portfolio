@@ -15,6 +15,7 @@ const MAX_RIPPLES = 24;
 class ExperienceStore {
   phase: ExperiencePhase = "splash";
   ripples: Ripple[] = [];
+  rippleUntil = 0;
   pointer = { x: 0.5, y: 0.5, active: false };
   scrollY = 0;
   waveOffset = 0;
@@ -45,6 +46,9 @@ class ExperienceStore {
   }
 
   setPointer(x: number, y: number, active = true) {
+    if (active && (x !== this.pointer.x || y !== this.pointer.y)) {
+      this.rippleUntil = performance.now() + 3200;
+    }
     this.pointer.x = x;
     this.pointer.y = y;
     this.pointer.active = active;
@@ -70,6 +74,7 @@ class ExperienceStore {
     wavelength = 0.045
   ) {
     const now = performance.now() / 1000;
+    this.rippleUntil = now * 1000 + 3200;
     this.ripples.push({ x, y, strength, born: now, wavelength });
     if (this.ripples.length > MAX_RIPPLES) {
       this.ripples.splice(0, this.ripples.length - MAX_RIPPLES);
@@ -77,7 +82,7 @@ class ExperienceStore {
   }
 
   pruneRipples(now: number, maxAge = 3.2) {
-    this.ripples = this.ripples.filter((r) => now - r.born < maxAge);
+    while (this.ripples.length && now - this.ripples[0].born >= maxAge) this.ripples.shift();
   }
 }
 

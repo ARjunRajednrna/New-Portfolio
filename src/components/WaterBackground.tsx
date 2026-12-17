@@ -20,7 +20,7 @@ export default function WaterBackground({
   enabled, onFailure, ...scene
 }: ComponentProps<typeof WaterScene> & { enabled: boolean; onFailure: () => void }) {
   return (
-    <div className="water-background" aria-hidden="true">
+    <div className={`water-background${scene.live ? " is-live" : ""}`} aria-hidden="true">
       {enabled && (
         <WaterBoundary onFailure={onFailure}>
           <WaterScene {...scene} />

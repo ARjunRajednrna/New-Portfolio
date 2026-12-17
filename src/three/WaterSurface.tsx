@@ -3,7 +3,8 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { experience } from "@/lib/experience-store";
+import { experience, type Ripple } from "@/lib/experience-store";
+import { lightGraphics } from "@/surge/surgePass";
 import { IMPACT, type Shot } from "./splash/dive";
 import {
   fluidUpdateShader,
@@ -20,9 +21,8 @@ const SETTINGS = {
   decay: 0.985,
 } as const;
 
-const RESOLUTION = 512;
 const INJECT_SLOTS = 8;
-const INJECT_MAX_AGE = 0.08;
+const INJECT_MAX_AGE = 0.25;
 
 // A repeatable two-channel noise tile for both wind layers. Mips filter the
 // finest ripples at grazing angles without extra per-frame simulation passes.
@@ -45,11 +45,13 @@ function createWindNoise() {
 
 export default function WaterSurface({ shot }: { shot: Shot }) {
   const gl = useThree((state) => state.gl);
+  const resolution = lightGraphics() ? 256 : 512;
+  const simulating = useRef(false);
   const windNoise = useMemo(() => createWindNoise(), []);
   const displayMat = useRef<THREE.ShaderMaterial>(null);
   const pingPongRef = useRef(0);
   const prevPointer = useRef({ x: 0.5, y: 0.5 });
-  const injectedIds = useRef(new Set<number>());
+  const injected = useRef(new WeakSet<Ripple>());
 
   const renderTargets = useMemo(() => {
     const options: THREE.RenderTargetOptions = {
@@ -61,11 +63,11 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       stencilBuffer: false,
     };
     return [
-      new THREE.WebGLRenderTarget(RESOLUTION, RESOLUTION, options),
-      new THREE.WebGLRenderTarget(RESOLUTION, RESOLUTION, options),
-      new THREE.WebGLRenderTarget(RESOLUTION, RESOLUTION, options),
+      new THREE.WebGLRenderTarget(resolution, resolution, options),
+      new THREE.WebGLRenderTarget(resolution, resolution, options),
+      new THREE.WebGLRenderTarget(resolution, resolution, options),
     ];
-  }, []);
+  }, [resolution]);
 
   const quadGeometry = useMemo(() => new THREE.PlaneGeometry(2, 2), []);
   const offscreenScene = useMemo(() => new THREE.Scene(), []);
@@ -82,7 +84,7 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
         uniforms: {
           uPrevState: { value: null },
           uCurrentState: { value: null },
-          uResolution: { value: new THREE.Vector2(RESOLUTION, RESOLUTION) },
+          uResolution: { value: new THREE.Vector2(resolution, resolution) },
           uViscosity: { value: SETTINGS.viscosity },
           uDecay: { value: SETTINGS.decay },
           uMouse: { value: new THREE.Vector2(0.5, 0.5) },
@@ -99,7 +101,7 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
           uInjectCount: { value: 0 },
         },
       }),
-    []
+    [resolution]
   );
 
   const simulationRef = useRef(simulation);
@@ -110,12 +112,13 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       uAge: { value: -2 },
       uFall: { value: 0 },
       uLive: { value: false },
-      uResolution: { value: new THREE.Vector2(RESOLUTION, RESOLUTION) },
+      uRipples: { value: 0 },
+      uResolution: { value: new THREE.Vector2(resolution, resolution) },
       uTime: { value: 0 },
       uDive: { value: 0 },
       uScroll: { value: 0 },
     }),
-    [renderTargets, windNoise]
+    [renderTargets, windNoise, resolution]
   );
 
   useEffect(() => {
@@ -156,9 +159,23 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       mat.uniforms.uScroll.value = experience.scrollY * 0.002;
     }
 
-    if (!experience.waterLive) return;
     experience.pruneRipples(t);
     experience.setWaveOffset(Math.sin(t * 0.55) * 6 + Math.sin(t * 0.23) * 3);
+
+    const interactive = experience.waterLive || shot.time < 0;
+    const remaining = interactive ? experience.rippleUntil - t * 1000 : 0;
+    if (mat) mat.uniforms.uRipples.value = THREE.MathUtils.smoothstep(remaining, 0, 550);
+    if (remaining <= 0) {
+      if (simulating.current) {
+        for (const target of renderTargets) {
+          gl.setRenderTarget(target);
+          gl.clear();
+        }
+        gl.setRenderTarget(null);
+        simulating.current = false;
+      }
+      return;
+    }
 
     const mx = experience.pointer.x;
     const my = 1.0 - experience.pointer.y;
@@ -167,6 +184,12 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
     const dx = mx - prevPointer.current.x;
     const dy = my - prevPointer.current.y;
     const velocity = active ? Math.hypot(dx, dy) : 0;
+    if (!simulating.current) {
+      // First contact starts at the pointer, never at the previous resting point.
+      prevPointer.current.x = mx;
+      prevPointer.current.y = my;
+    }
+    simulating.current = true;
 
     const fluidMaterial = simulationRef.current;
     fluidMaterial.uniforms.uMouse.value.set(mx, my);
@@ -178,15 +201,14 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
 
     const slots = fluidMaterial.uniforms.uInjects.value as THREE.Vector4[];
     let injectCount = 0;
-    const seen = injectedIds.current;
+    const seen = injected.current;
 
     for (const r of experience.ripples) {
       if (injectCount >= INJECT_SLOTS) break;
       const age = t - r.born;
       if (age < 0 || age > INJECT_MAX_AGE) continue;
-      const id = Math.round(r.born * 1000);
-      if (seen.has(id)) continue;
-      seen.add(id);
+      if (seen.has(r)) continue;
+      seen.add(r);
 
       const ux = r.x;
       const uy = 1.0 - r.y;
@@ -198,9 +220,6 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       );
       injectCount++;
     }
-
-    // Bound the set so it does not grow forever
-    if (seen.size > 64) seen.clear();
 
     for (let i = injectCount; i < INJECT_SLOTS; i++) {
       slots[i].set(0, 0, 0, 0);

@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { experience } from "@/lib/experience-store";
 
@@ -22,16 +21,13 @@ export default function LiquidButton({
   ariaLabel,
 }: Props) {
   return (
-    <motion.button
+    <button
       type={type}
       aria-label={ariaLabel}
       className={`liquid-btn ${className}`}
-      whileHover={{ scale: 1.03 }}
-      whileTap={{ scale: 0.97 }}
-      transition={{ type: "spring", stiffness: 380, damping: 22 }}
-      onHoverStart={(e) => {
-        const el = e.currentTarget as HTMLElement;
-        const rect = el.getBoundingClientRect();
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "mouse") return;
+        const rect = e.currentTarget.getBoundingClientRect();
         const nx = (rect.left + rect.width / 2) / window.innerWidth;
         const ny = (rect.top + rect.height / 2) / window.innerHeight;
         experience.addRipple(nx, ny, 0.35, 0.06);
@@ -48,6 +44,6 @@ export default function LiquidButton({
     >
       <span className="liquid-btn__surface" />
       <span className="liquid-btn__label">{children}</span>
-    </motion.button>
+    </button>
   );
 }

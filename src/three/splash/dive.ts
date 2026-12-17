@@ -1,4 +1,5 @@
 import { gsap } from "gsap";
+import { lightGraphics } from "@/surge/surgePass";
 
 export const IMPACT = 1.3;
 export const PLUNGE = 2.2;
@@ -42,23 +43,30 @@ export function diveTimeline(
   // Let the window start moving out of view before bringing the text into
   // focus. Each line emerges through its own waterline, without a page fade.
   const enter = REVEAL + .39;
-  const content = page.querySelector(".hero-content, .content-page__inner") ??
+  const content = page.querySelector(".hero-content, .content-page__inner, .sea-inner") ??
     page.querySelector("main");
   const nav = page.querySelector(".site-nav");
+  const globe = page.querySelector(".tide-globe");
   const submerged = "inset(0% -10% 100% -10%)";
   const clear = "inset(-20% -10% -20% -10%)";
   if (content) {
     const lines = Array.from(content.children);
     const stagger = Math.min(.1, .3 / Math.max(1, lines.length - 1));
     tl.set(lines, { y: "8vh", clipPath: submerged }, enter)
-      .set(content, { filter: "url(#dive-refraction) blur(6px)" }, enter)
       .to(lines, {
         y: "0vh", clipPath: clear, stagger, duration: .79, ease: "sine.inOut",
-      }, enter)
-      .to(displacement, { attr: { scale: 0 }, duration: .97, ease: "sine.inOut" }, enter)
-      .to(content, {
-        filter: "url(#dive-refraction) blur(0px)", duration: .94, ease: "sine.inOut",
       }, enter);
+    if (!lightGraphics()) {
+      tl.set(content, { filter: "url(#dive-refraction) blur(6px)" }, enter)
+        .to(displacement, { attr: { scale: 0 }, duration: .97, ease: "sine.inOut" }, enter)
+        .to(content, {
+          filter: "url(#dive-refraction) blur(0px)", duration: .94, ease: "sine.inOut",
+        }, enter);
+    }
+  }
+  if (globe) {
+    tl.set(globe, { scale: 0 }, enter)
+      .to(globe, { scale: 1, duration: 1.05, ease: "power2.inOut" }, enter);
   }
   if (nav) {
     tl.set(nav, { y: -22, clipPath: submerged }, enter)

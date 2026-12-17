@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cormorant, Outfit } from "next/font/google";
 import ExperienceShell from "@/components/ExperienceShell";
 import "./globals.css";
+import "../surge/portfolio.css";
 
 const display = Cormorant({
   variable: "--font-display",

@@ -46,13 +46,13 @@ void main() {
 
   if (uMouseVelocity > 0.0001) {
     float dist = distance(vUv, uMouse);
-    float ripple = pow(smoothstep(uRadius, 0.0, dist), 2.0);
+    float ripple = pow(1.0 - smoothstep(0.0, uRadius, dist), 2.0);
 
     for (float i = 0.0; i < 8.0; i++) {
       float t = i / 8.0;
       vec2 trailPos = mix(uPrevMouse, uMouse, t);
       float d = distance(vUv, trailPos);
-      float trailRipple = pow(smoothstep(uRadius * 0.7, 0.0, d), 2.0);
+      float trailRipple = pow(1.0 - smoothstep(0.0, uRadius * 0.7, d), 2.0);
       ripple = max(ripple, trailRipple);
     }
 
@@ -63,7 +63,7 @@ void main() {
     if (float(i) >= uInjectCount) break;
     vec4 inj = uInjects[i];
     float d = distance(vUv, inj.xy);
-    float stamp = pow(smoothstep(inj.z, 0.0, d), 2.0);
+    float stamp = pow(1.0 - smoothstep(0.0, inj.z, d), 2.0);
     wave += stamp * inj.w;
   }
 
@@ -112,6 +112,7 @@ uniform float uScroll;
 uniform float uAge;
 uniform float uFall;
 uniform bool uLive;
+uniform float uRipples;
 varying vec3 vBead;
 varying vec2 vUv;
 varying vec3 vRay;
@@ -246,22 +247,23 @@ vec3 drop(vec3 water, vec2 screen) {
   return mix(water,glass,1.-smoothstep(.95,1.,d));
 }
 
-vec3 depths(vec3 ray, vec2 screen) {
-  vec2 p = screen;
-  float light = 0.;
-  if (uLive) {
-    vec2 dx = vec2(1./uResolution.x, 0.);
-    vec2 gradient = vec2(
-      texture2D(uDisplacement,vUv-dx).r - texture2D(uDisplacement,vUv+dx).r,
-      texture2D(uDisplacement,vUv-dx.yx).r - texture2D(uDisplacement,vUv+dx.yx).r);
-    vec2 normal = normalize(vec3(gradient*50.,1.)).xy;
-    p += normal * .065;
-    light = .14*length(normal);
-  }
+vec3 rippleNormal() {
+  vec2 dx = vec2(1./uResolution.x, 0.);
+  vec2 gradient = vec2(
+    texture2D(uDisplacement,vUv-dx).r - texture2D(uDisplacement,vUv+dx).r,
+    texture2D(uDisplacement,vUv-dx.yx).r - texture2D(uDisplacement,vUv+dx.yx).r);
+  return normalize(vec3(gradient*50.*uRipples,1.));
+}
+
+vec3 depths(vec3 ray, float split) {
   float t = uTime * .19;
   float top = smoothstep(-.62, .76, ray.y);
   vec3 col = mix(vec3(.009,.038,.092), vec3(.035,.23,.35), top);
-  col += vec3(.12,.48,.60) * (.09 * caustics(ray + vec3(p-screen,0.)) + light);
+  vec3 lines = vec3(caustics(ray));
+  if (split > .0001) {
+    lines.r = caustics(ray+vRight*split);
+    lines.b = caustics(ray-vRight*split);
+  }
   // Rays converge overhead as the observer looks back through the surface.
   vec2 beam = ray.xz / (.62 + .38*ray.y);
   float shafts = sin(beam.x*15.+beam.y*6.+t) + .46*sin(beam.x*39.-t);
@@ -277,11 +279,17 @@ vec3 depths(vec3 ray, vec2 screen) {
     col += vec3(.32,.45,.49)*vec3(bell((edge+.004)*105.),bell(edge*105.),bell((edge-.004)*105.));
     col += vec3(.08,.19,.24) * bell(edge*11.);
   }
-  return col * (1. - uDive*.52);
+  // Only the base tint is translucent. Keep refracted caustics at full strength.
+  if (uLive) col *= .32;
+  return (col + vec3(.12,.48,.60)*.09*lines) * (1. - uDive*.52);
 }
 
 void main() {
-  vec3 ray = normalize(vRay);
+  vec3 N = vec3(0.,0.,1.);
+  if (uRipples > 0.) N = rippleNormal();
+  // Offset the whole scene in viewport UVs, including the surface and shafts.
+  vec3 ray = normalize(vRay + 2.*.065*(N.x*vRight + N.y*vUp));
+  float split = .004*(abs(N.x)+abs(N.y));
   vec2 screen = (vUv-.5)*vec2(length(vRight)/length(vUp),1.);
   // Height at the front of the lens: a moving curved boundary, not an opacity tween.
   float line = cameraPosition.y + .90*vRay.y +
@@ -295,7 +303,7 @@ void main() {
       col = drop(col,screen);
     }
   } else {
-    col = depths(ray,screen);
+    col = depths(ray,split);
   }
   // At the plunge speed the lens traverses this 0.98-unit band in 120ms.
   float pulse = 1. - smoothstep(.08,.49,abs(cameraPosition.y));
@@ -303,6 +311,15 @@ void main() {
   float focus = mix(92.,46.,pulse);
   col += ice * (.50*exp(-fringe*fringe*focus*focus) + .105*bell(line*21.));
   col *= 1. - .30*smoothstep(.29,1.15,length(screen));
-  gl_FragColor = vec4(col,1.);
+  float deviation = length(N.xy);
+  float mask = smoothstep(.01,.1,deviation);
+  if (mask > 0.) {
+    vec3 halfDir = normalize(normalize(vec3(.5,.5,1.))+vec3(0.,0.,1.));
+    float specular = pow(max(dot(N,halfDir),0.),7.2);
+    float fresnel = (1.-N.z)*(1.-N.z);
+    col += vec3(.39,.78,.87)*.18*mask*(specular+.12*fresnel);
+    col += vec3(.12,.48,.60)*.14*deviation;
+  }
+  gl_FragColor = vec4(col,uLive ? .055+.14*deviation : 1.);
 }
 `;

@@ -69,6 +69,17 @@ button {
   background: linear-gradient(#0b3b55, #04192e 58%, #020b18);
 }
 
+.water-background.is-live {
+  z-index: 30;
+  background: transparent;
+}
+
+.page-shell.is-ready {
+  background: radial-gradient(ellipse 95% 72% at 63% 12%, #0d2b38, transparent 92%),
+    linear-gradient(#081929, #070b14 90%);
+  background-attachment: fixed;
+}
+
 .water-background,
 .water-background * {
   pointer-events: none !important;
@@ -330,6 +341,7 @@ html.is-splashing {
   justify-content: space-between;
   padding: 1.4rem clamp(1.25rem, 4vw, 3rem);
   mix-blend-mode: normal;
+  background: linear-gradient(#070b14b8, transparent);
 }
 
 .site-nav__brand {
@@ -427,16 +439,16 @@ html.is-splashing {
 .hero {
   position: relative;
   display: flex;
-  min-height: 100svh;
-  align-items: flex-end;
-  padding: clamp(6rem, 12vh, 9rem) clamp(1.25rem, 5vw, 4.5rem)
-    clamp(3rem, 8vh, 5rem);
 }
 
 .hero-content {
   position: relative;
   z-index: 1;
-  max-width: 42rem;
+  max-width: min(42rem, 40vw);
+}
+
+@media (max-width: 760px) {
+  .hero-content { max-width: none; }
 }
 
 .hero-actions {

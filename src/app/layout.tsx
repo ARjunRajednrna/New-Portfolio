@@ -3,6 +3,7 @@ import { Cormorant, Outfit } from "next/font/google";
 import ExperienceShell from "@/components/ExperienceShell";
 import "./globals.css";
 import "../surge/portfolio.css";
+import "../components/sections/sections.css";
 
 const display = Cormorant({
   variable: "--font-display",

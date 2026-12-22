@@ -23,7 +23,7 @@ export const projects = [
   },
 ];
 
-function Artwork({ index }: { index: number }) {
+export function Artwork({ index }: { index: number }) {
   return (
     <svg viewBox="0 0 500 350" fill="none" stroke="currentColor" aria-hidden="true">
       {index === 0 && Array.from({ length: 46 }, (_, i) => (

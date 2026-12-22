@@ -5,25 +5,23 @@ import { useEffect, useState } from "react";
 import { useDiveTransition } from "@/components/PageTransition";
 
 const links = [
-  { href: "/", label: "Home" },
-  { href: "/work", label: "Work" },
-  { href: "/about", label: "About" },
-  { href: "/process", label: "Process" },
-  { href: "/contact", label: "Contact" },
+  { href: "/#surface", label: "Surface" },
+  { href: "/#depths", label: "Depths" },
+  { href: "/#tide", label: "Tide" },
+  { href: "/#shore", label: "Shore" },
 ];
 
 export default function Navigation() {
   const pathname = usePathname();
   const { diveTo } = useDiveTransition();
-  const [section, setSection] = useState("/");
+  const [section, setSection] = useState("/#surface");
 
   useEffect(() => {
     if (pathname !== "/") return;
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
-          const id = entry.target.id;
-          setSection(id === "home" ? "/" : `/${id}`);
+          setSection(`/#${entry.target.id}`);
         }
       }
     }, { rootMargin: "-45% 0px -45% 0px" });
@@ -43,7 +41,7 @@ export default function Navigation() {
       </button>
       <nav aria-label="Primary">
         <ul className="site-nav__list">
-          {links.filter(link => pathname === "/" || link.href !== "/process").map((link) => {
+          {links.map((link) => {
             const active = (pathname === "/" ? section : pathname) === link.href;
             return (
               <li key={link.href}>

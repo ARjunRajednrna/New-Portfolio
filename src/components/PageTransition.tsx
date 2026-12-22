@@ -40,8 +40,9 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
 
   const diveTo = useCallback(
     (href: string) => {
+      const [path, hash] = href.split("#");
       if (pathname === "/") {
-        const target = document.getElementById(href.slice(1) || "home");
+        const target = document.getElementById(hash || href.slice(1) || "surface");
         if (target) {
           const lenis = Lenis.get(document.documentElement);
           if (lenis) {
@@ -56,9 +57,9 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
           return;
         }
       }
-      if (busy || href === pathname) return;
+      if (busy || path === pathname) return;
       setBusy(true);
-      pending.current = href;
+      pending.current = path;
       experience.setPhase("diving");
 
       const tl = gsap.timeline({
@@ -120,10 +121,21 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
         pending.current = null;
         setBusy(false);
         gsap.set(overlay.current, { autoAlpha: 0, pointerEvents: "none" });
+        // A leftover filter would re-anchor the fixed header to the page.
+        gsap.set(".page-shell", { clearProps: "transform,opacity,filter" });
       },
     });
 
-    gsap.set(".page-shell", { y: -36, opacity: 0, filter: "blur(10px)" });
+    // A hash target must be measured on an unshifted page, while the veil hides it.
+    const target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    gsap.set(".page-shell", { y: target ? 0 : -36, opacity: 0, filter: "blur(10px)" });
+    if (target) {
+      const lenis = Lenis.get(document.documentElement);
+      if (lenis) {
+        lenis.resize();
+        lenis.scrollTo(target, { immediate: true, force: true });
+      } else target.scrollIntoView({ behavior: "instant" });
+    }
 
     tl.to(veil.current, {
       clipPath: "circle(0% at 50% 55%)",

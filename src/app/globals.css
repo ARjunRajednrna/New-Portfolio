@@ -23,6 +23,11 @@
 html {
   min-height: 100%;
   background: var(--ocean-abyss);
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
 }
 
 html.has-custom-cursor,

@@ -3,7 +3,9 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { experience } from "@/lib/experience-store";
-import { createSurgePass, isMoving, lightGraphics, portfolioSurge } from "@/surge/surgePass";
+import { createSwashPass } from "@/components/webgl/swashPass";
+import { needsOverlay } from "@/components/webgl/swashStore";
+import { lightGraphics } from "@/surge/surgePass";
 import DiveEffects from "./splash/DiveEffects";
 import type { Shot } from "./splash/dive";
 import WaterSurface from "@/three/WaterSurface";
@@ -18,10 +20,10 @@ function SceneContent({ shot, onReady, live }: Props) {
   const frames = useRef(0);
   const renderer = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
-  const overlay = useRef<ReturnType<typeof createSurgePass> | null>(null);
+  const overlay = useRef<ReturnType<typeof createSwashPass> | null>(null);
   useEffect(() => {
     renderer.resetState();
-    const pass = createSurgePass(renderer.domElement, true);
+    const pass = createSwashPass(renderer.domElement);
     overlay.current = pass;
     renderer.resetState();
     return () => {
@@ -36,7 +38,7 @@ function SceneContent({ shot, onReady, live }: Props) {
     let last = 0;
     let id = 0;
     function tick(now: number) {
-      const active = now < experience.rippleUntil || isMoving(portfolioSurge);
+      const active = now < experience.rippleUntil || needsOverlay();
       const fps = active ? (lite ? 30 : 60) : (lite ? 15 : 24);
       if (now - last >= 1000 / fps - 1) {
         invalidate();
@@ -50,8 +52,8 @@ function SceneContent({ shot, onReady, live }: Props) {
 
   useFrame(({ gl, scene, camera }) => {
     gl.render(scene, camera);
-    if (live && overlay.current && isMoving(portfolioSurge)) {
-      overlay.current.draw(portfolioSurge, performance.now()/1000);
+    if (live && overlay.current && needsOverlay()) {
+      overlay.current.draw(performance.now() / 1000);
       gl.resetState();
     }
     if (++frames.current === 3) onReady();

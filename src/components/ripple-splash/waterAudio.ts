@@ -12,7 +12,8 @@ export type WaterAudioControls = {
   /** Resonant droplet impact at 100%. */
   droplet: () => void;
   preload: (signal: AbortSignal) => Promise<void>;
-  plunk: () => void;
+  /** Impact, crown spray, then a plip for each bead at its landing time. */
+  plunk: (landings?: readonly number[]) => void;
   underwater: () => void;
   dispose: () => void;
 };
@@ -115,7 +116,31 @@ export function createWaterAudio(): WaterAudioControls {
     src.stop(t + dur + 0.02);
   };
 
-  const plunk = () => {
+  let noise: AudioBuffer | null = null;
+  const hiss = (audio: AudioContext) => {
+    if (noise) return noise;
+    noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    return noise;
+  };
+
+  // An air bubble rings at a pitch set by its size, rising as it closes.
+  const blip = (audio: AudioContext, out: AudioNode, at: number, pitch: number, level: number) => {
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    const length = 0.035 + 26 / pitch;
+    tone.frequency.setValueAtTime(pitch, at);
+    tone.frequency.exponentialRampToValueAtTime(pitch * 1.7, at + length);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(level, at + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    tone.connect(gain).connect(out);
+    tone.start(at);
+    tone.stop(at + length + 0.02);
+  };
+
+  const plunk = (landings: readonly number[] = []) => {
     if (!enabled) return;
     const audio = ensure();
     if (!audio || !master) return;
@@ -151,6 +176,27 @@ export function createWaterAudio(): WaterAudioControls {
     bubble.connect(gain).connect(master);
     bubble.start(t);
     bubble.stop(t + .28);
+
+    // The crown tearing into spray: bright at first, thinning as it falls.
+    const spray = audio.createBufferSource();
+    spray.buffer = hiss(audio);
+    const band = audio.createBiquadFilter();
+    band.type = "bandpass";
+    band.Q.value = 0.6;
+    band.frequency.setValueAtTime(3400, t);
+    band.frequency.exponentialRampToValueAtTime(1300, t + 0.8);
+    const sprayGain = audio.createGain();
+    sprayGain.gain.setValueAtTime(0.0001, t);
+    sprayGain.gain.exponentialRampToValueAtTime(0.12, t + 0.03);
+    sprayGain.gain.exponentialRampToValueAtTime(0.022, t + 0.32);
+    sprayGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+    spray.connect(band).connect(sprayGain).connect(master);
+    spray.start(t);
+    spray.stop(t + 1);
+
+    for (const [i, landing] of landings.entries()) {
+      blip(audio, master, t + landing, 720 + ((i * 397) % 900), 0.045);
+    }
   };
 
   const underwater = () => {
@@ -178,6 +224,11 @@ export function createWaterAudio(): WaterAudioControls {
     source.connect(filter).connect(volume).connect(master);
     source.start();
     source.stop(t + 2.75);
+    // Bubbles streaming past the lens, thinning out as the water clears.
+    for (let i = 0; i < 26; i++) {
+      const at = t + 1.9 * Math.random() ** 1.8;
+      blip(audio, volume, at, 210 + 620 * Math.random() ** 2, 0.16 * (0.4 + 0.6 * Math.random()));
+    }
   };
 
   const droplet = () => {

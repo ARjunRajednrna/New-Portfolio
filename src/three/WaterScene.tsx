@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { experience } from "@/lib/experience-store";
 import { createSwashPass } from "@/components/webgl/swashPass";
 import { needsOverlay } from "@/components/webgl/swashStore";
@@ -9,6 +9,7 @@ import { lightGraphics } from "@/surge/surgePass";
 import DiveEffects from "./splash/DiveEffects";
 import type { Shot } from "./splash/dive";
 import WaterSurface from "@/three/WaterSurface";
+import { createWindNoise } from "@/three/windNoise";
 
 type Props = {
   shot: Shot;
@@ -18,6 +19,8 @@ type Props = {
 
 function SceneContent({ shot, onReady, live }: Props) {
   const frames = useRef(0);
+  const wind = useMemo(() => createWindNoise(), []);
+  useEffect(() => () => wind.dispose(), [wind]);
   const renderer = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
   const overlay = useRef<ReturnType<typeof createSwashPass> | null>(null);
@@ -60,8 +63,8 @@ function SceneContent({ shot, onReady, live }: Props) {
   }, 1);
   return (
     <>
-      <DiveEffects shot={shot} />
-      <WaterSurface shot={shot} />
+      <DiveEffects shot={shot} wind={wind} />
+      <WaterSurface shot={shot} wind={wind} />
     </>
   );
 }
@@ -72,10 +75,10 @@ export default function WaterScene({ shot, onReady, live }: Props) {
   return (
     <Canvas
       frameloop={live ? "demand" : "always"}
-      camera={{ position: [0, 3.4, 3.4], fov: 60, near: 0.025, far: 60 }}
+      camera={{ position: [0, 2.3, 3.98], fov: 46, near: 0.025, far: 60 }}
       dpr={Math.min(window.devicePixelRatio || 1, lite ? 1 : 1.5, budget)}
       gl={{
-        antialias: false,
+        antialias: !lite,
         alpha: true,
         powerPreference: lite ? "low-power" : "high-performance",
       }}

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { experience, type Ripple } from "@/lib/experience-store";
 import { lightGraphics } from "@/surge/surgePass";
-import { IMPACT, type Shot } from "./splash/dive";
+import { BEADS, dropState } from "./splash/crown";
+import { IMPACT, SUBMERGE, type Shot } from "./splash/dive";
 import {
   fluidUpdateShader,
   quadVertexShader,
@@ -24,30 +25,11 @@ const SETTINGS = {
 const INJECT_SLOTS = 8;
 const INJECT_MAX_AGE = 0.25;
 
-// A repeatable two-channel noise tile for both wind layers. Mips filter the
-// finest ripples at grazing angles without extra per-frame simulation passes.
-function createWindNoise() {
-  const size = 128;
-  const data = new Uint8Array(size * size * 2);
-  let seed = 149;
-  for (let i = 0; i < data.length; i++) {
-    seed = (seed * 16807) % 2147483647;
-    data[i] = seed >>> 23;
-  }
-  const noise = new THREE.DataTexture(data, size, size, THREE.RGFormat);
-  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
-  noise.magFilter = THREE.LinearFilter;
-  noise.minFilter = THREE.LinearMipmapLinearFilter;
-  noise.generateMipmaps = true;
-  noise.needsUpdate = true;
-  return noise;
-}
-
-export default function WaterSurface({ shot }: { shot: Shot }) {
+export default function WaterSurface({ shot, wind }: { shot: Shot; wind: THREE.DataTexture }) {
   const gl = useThree((state) => state.gl);
-  const resolution = lightGraphics() ? 256 : 512;
+  const lite = lightGraphics();
+  const resolution = lite ? 256 : 512;
   const simulating = useRef(false);
-  const windNoise = useMemo(() => createWindNoise(), []);
   const displayMat = useRef<THREE.ShaderMaterial>(null);
   const pingPongRef = useRef(0);
   const prevPointer = useRef({ x: 0.5, y: 0.5 });
@@ -108,9 +90,12 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
   const displayUniforms = useMemo(
     () => ({
       uDisplacement: { value: renderTargets[0].texture },
-      uWind: { value: windNoise },
+      uWind: { value: wind },
       uAge: { value: -2 },
-      uFall: { value: 0 },
+      uSub: { value: -4 },
+      uDrop: { value: new THREE.Vector2() },
+      uHits: { value: BEADS.hits },
+      uPixel: { value: 0.002 },
       uLive: { value: false },
       uRipples: { value: 0 },
       uResolution: { value: new THREE.Vector2(resolution, resolution) },
@@ -118,7 +103,7 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       uDive: { value: 0 },
       uScroll: { value: 0 },
     }),
-    [renderTargets, windNoise, resolution]
+    [renderTargets, wind, resolution]
   );
 
   useEffect(() => {
@@ -141,18 +126,23 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
   useEffect(() => {
     return () => {
       renderTargets.forEach((rt) => rt.dispose());
-      windNoise.dispose();
       quadGeometry.dispose();
       simulation.dispose();
     };
-  }, [renderTargets, quadGeometry, simulation, windNoise]);
+  }, [renderTargets, quadGeometry, simulation]);
 
-  useFrame(() => {
+  useFrame(({ gl: renderer, camera }) => {
     const t = performance.now() / 1000;
     const mat = displayMat.current;
     if (mat) {
-      mat.uniforms.uAge.value = shot.time - IMPACT;
-      mat.uniforms.uFall.value = shot.fall;
+      const age = shot.time - IMPACT;
+      const drop = dropState(age);
+      mat.uniforms.uAge.value = age;
+      mat.uniforms.uSub.value = shot.time - SUBMERGE;
+      mat.uniforms.uDrop.value.set(drop.y, drop.radius);
+      // Angle covered by one pixel: how fine a ripple can be before it aliases.
+      mat.uniforms.uPixel.value =
+        2 / (camera.projectionMatrix.elements[5] * renderer.domElement.height);
       mat.uniforms.uLive.value = experience.waterLive;
       mat.uniforms.uTime.value = t;
       mat.uniforms.uDive.value = experience.diveProgress;
@@ -251,6 +241,7 @@ export default function WaterSurface({ shot }: { shot: Shot }) {
       <planeGeometry args={[2, 2]} />
       <shaderMaterial
         ref={displayMat}
+        defines={{ WAVES: lite ? 9 : 16, SHAFT_STEPS: lite ? 5 : 9 }}
         vertexShader={waterVertexShader}
         fragmentShader={waterFragmentShader}
         uniforms={displayUniforms}

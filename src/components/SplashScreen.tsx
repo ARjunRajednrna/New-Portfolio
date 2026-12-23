@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createWaterAudio } from "./ripple-splash/waterAudio";
-import { diveTimeline, type Shot } from "@/three/splash/dive";
+import { BEADS } from "@/three/splash/crown";
+import { IMPACT, SUBMERGE, diveTimeline, type Shot } from "@/three/splash/dive";
 
 const SESSION_KEY = "portfolio-dive-seen";
+
+// Beads that come down while the camera is still above water to hear them.
+const LANDINGS = BEADS.hits.map((hit) => hit.z).filter((time) => time < SUBMERGE - IMPACT);
 
 type Props = {
   shot: Shot;
@@ -75,7 +79,7 @@ export default function SplashScreen({ shot, page, warmed, reduced, onComplete }
     skip.current?.focus({ preventScroll: true });
     timeline.current = diveTimeline(
       shot, page.current, displacement.current,
-      audio.plunk, audio.underwater, finish
+      () => audio.plunk(LANDINGS), audio.underwater, finish
     );
     timeline.current.play();
   }

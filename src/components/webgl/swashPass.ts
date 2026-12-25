@@ -1,9 +1,13 @@
 import { Program, Renderer, Texture, Triangle } from "ogl";
 import { hoverFragment, overlayVertex, swashFragment } from "./swashShaders";
-import { hoverRipple, isRippling, isSwashing, oglStatus, swash } from "./swashStore";
+import { hoverRipple, isRippling, oglStatus, swash } from "./swashStore";
+import { lineupAt } from "./waveShape";
+import { whirlFragment } from "./whirlShader";
+import { swirlAt, whirlAt, type Whirl } from "./whirlShape";
+import { whirl } from "./whirlStore";
 
 /** A repeatable random tile. It keeps the foam's many octaves to cheap fetches. */
-function createNoise(gl: Renderer["gl"]) {
+export function noiseTile() {
   const size = 256;
   const image = new Uint8Array(size * size * 4);
   let seed = 7919;
@@ -11,14 +15,73 @@ function createNoise(gl: Renderer["gl"]) {
     seed = (seed * 16807) % 2147483647;
     image[i] = seed >>> 23;
   }
+  return { image, size };
+}
+function createNoise(gl: Renderer["gl"]) {
+  const { image, size } = noiseTile();
   return new Texture(gl, {
     image, width: size, height: size, generateMipmaps: false, flipY: false,
     wrapS: gl.REPEAT, wrapT: gl.REPEAT, minFilter: gl.LINEAR, magFilter: gl.LINEAR,
   });
 }
 
+/** What the wave shader is told about one moment of a passage. */
+export function waterUniforms(
+  { u, fromTop, flip, seed, track, board }:
+    Pick<typeof swash, "u" | "fromTop" | "flip" | "seed" | "track" | "board">,
+  time: number, aspect: number
+) {
+  const { crests, foot, peel, peak, rise } = lineupAt(u, fromTop, aspect);
+  return {
+    uCrests: crests, uFoot: foot, uPeak: [peak, rise], uPeel: peel, uU: u, uSeed: seed,
+    uFromTop: fromTop ? 1 : 0, uFlip: flip, uTime: time, uAspect: aspect,
+    uTrack: track, uBoard: board,
+  };
+}
+
+/** The same for one moment of a whirlpool. */
+export function whirlUniforms(whirl: Whirl, time: number, aspect: number) {
+  const { eye, reach, wind, spin, drift, funnel, height, tilt, open } = whirlAt(whirl, aspect);
+  const { angle, radius, closing, fresh } = swirlAt(whirl, aspect);
+  return {
+    uEye: eye, uReach: reach, uWind: wind, uSpin: spin, uDrift: drift, uFunnel: funnel, uHeight: height,
+    uTilt: tilt, uOpen: open, uTime: time, uAspect: aspect, uTrack: [angle, radius, closing, fresh],
+  };
+}
+
 /**
- * Draws the scroll swash and card ripples with OGL on a canvas owned by the
+ * Lets the browser build the shaders in the background. OGL asks for the
+ * result at once, which holds up the page for a second or more; asked for once
+ * it is ready, the same shaders come straight from the browser's cache.
+ * Resolves to a function that lets go of these first copies.
+ */
+export async function prepare(gl: WebGL2RenderingContext, fragments: string[]) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  if (!parallel) return () => {};
+  const programs = fragments.map((fragment) => {
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, overlayVertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) continue;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    return program;
+  });
+  while (!gl.isContextLost() &&
+    !programs.every((program) => gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) {
+    await new Promise((next) => setTimeout(next, 30));
+  }
+  return () => programs.forEach((program) => gl.deleteProgram(program));
+}
+export const prepareSwash = (gl: WebGL2RenderingContext) =>
+  prepare(gl, [swashFragment, hoverFragment, whirlFragment]);
+
+/**
+ * Draws the scroll swash, the whirlpool and card ripples with OGL on a canvas owned by the
  * persistent water scene. getContext() on that canvas returns the WebGL2
  * context already in use, so no second context is ever created.
  */
@@ -34,14 +97,10 @@ export function createSwashPass(canvas: HTMLCanvasElement) {
   const triangle = new Triangle(gl);
 
   const noise = createNoise(gl);
-  const water = {
-    uSwashProgress: { value: 0 },
-    uSeed: { value: 0 },
-    uNoise: { value: noise },
-    uVelocity: { value: 0 },
-    uTime: { value: 0 },
-    uAspect: { value: 1 },
-  };
+  const water: Record<string, { value: unknown }> = { uNoise: { value: noise } };
+  for (const [name, value] of Object.entries(waterUniforms(swash, 0, 1))) water[name] = { value };
+  const pool: Record<string, { value: unknown }> = { uNoise: { value: noise } };
+  for (const [name, value] of Object.entries(whirlUniforms(whirl, 0, 1))) pool[name] = { value };
   const ripple = {
     uRect: { value: [0, 0, 1, 1] },
     uPointer: { value: [0.5, 0.5] },
@@ -59,6 +118,7 @@ export function createSwashPass(canvas: HTMLCanvasElement) {
   };
   const swashProgram = createProgram(swashFragment, water);
   const hoverProgram = createProgram(hoverFragment, ripple);
+  const whirlProgram = createProgram(whirlFragment, pool);
   oglStatus.set(true);
 
   let last = 0;
@@ -110,15 +170,16 @@ export function createSwashPass(canvas: HTMLCanvasElement) {
       last = seconds;
       takeOver();
       if (isRippling()) drawRipple(seconds, 1 - Math.exp(-dt * 7));
-      if (!isSwashing()) return;
-      // A flick arrives as a spike: chase it quickly, then let it bleed away.
-      swash.velocity += (swash.velocityTarget - swash.velocity) * (1 - Math.exp(-dt * 8));
-      swash.velocityTarget *= Math.exp(-dt * 4);
-      water.uSwashProgress.value = swash.progress;
-      water.uSeed.value = swash.seed;
-      water.uVelocity.value = swash.velocity;
-      water.uTime.value = seconds % 1000;
-      water.uAspect.value = canvas.width / canvas.height;
+      const aspect = canvas.width / canvas.height;
+      if (whirl.on) {
+        const now = whirlUniforms(whirl, seconds % 1000, aspect);
+        for (const [name, value] of Object.entries(now)) pool[name].value = value;
+        whirlProgram.use();
+        triangle.draw({ program: whirlProgram });
+      }
+      if (!swash.on) return;
+      const now = waterUniforms(swash, seconds % 1000, aspect);
+      for (const [name, value] of Object.entries(now)) water[name].value = value;
       swashProgram.use();
       triangle.draw({ program: swashProgram });
     },
@@ -127,6 +188,7 @@ export function createSwashPass(canvas: HTMLCanvasElement) {
       triangle.remove();
       swashProgram.remove();
       hoverProgram.remove();
+      whirlProgram.remove();
       gl.deleteTexture(noise.texture);
     },
   };

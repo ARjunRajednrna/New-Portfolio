@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import CommandPalette from "@/components/CommandPalette";
 import CursorRipples from "@/components/CursorRipples";
 import Navigation from "@/components/Navigation";
 import { PageTransitionProvider } from "@/components/PageTransition";
 import SplashScreen from "@/components/SplashScreen";
+import Toaster from "@/components/ui/Toaster";
 import WaterBackground from "@/components/WaterBackground";
 import { useExperiencePhase } from "@/hooks/useExperiencePhase";
 import { useLenis } from "@/hooks/useLenis";
@@ -60,6 +62,8 @@ export default function ExperienceShell({
         <Navigation />
         {children}
       </div>
+      {ready && <CommandPalette />}
+      <Toaster />
       {!ready && (
         <SplashScreen
           page={page}
@@ -69,7 +73,7 @@ export default function ExperienceShell({
           onComplete={complete}
         />
       )}
-      {reduced === false && <CursorRipples showCursor={ready} />}
+      {reduced === false && <CursorRipples />}
     </PageTransitionProvider>
   );
 }

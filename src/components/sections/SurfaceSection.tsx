@@ -7,28 +7,30 @@ import { profile } from "@/data/portfolioData";
 
 export default function SurfaceSection() {
   const { diveTo } = useDiveTransition();
+  const [first, last] = profile.name.split(" ");
   return (
     <section id="surface" tabIndex={-1}>
       <div className="hero sea-section" data-swash-layer>
-        <div className="tide-globe" aria-hidden="true">
+        {/* The splash may light it before React gets here. */}
+        <div className="tide-globe" aria-hidden="true" suppressHydrationWarning>
           <div className="tide-globe__sea" />
           <i /><i /><i />
         </div>
         <div className="hero-content" data-refract>
           <div className="status-pill">
-            {profile.available && <span className="status-pill__live">Available for work</span>}
+            <span>{profile.role}</span>
             <IstClock />
           </div>
           <h1 className="display">
-            Arjun
-            <span className="display-sub">beneath the surface</span>
+            {first}
+            <span className="display-last">{last}</span>
           </h1>
           <p className="lede">
-            I build interactive websites with real-time graphics, fluid motion
-            and a focus on the details you can feel.
+            I build web apps from the database up to the screen. What I’ve made lies
+            further down, in the dark. Take the lamp and go looking for it.
           </p>
           <div className="hero-actions">
-            <LiquidButton onDive={() => diveTo("/#depths")}>Dive into work</LiquidButton>
+            <LiquidButton onDive={() => diveTo("/#depths")}>Go deeper</LiquidButton>
             <LiquidButton className="liquid-btn--ghost" onDive={() => diveTo("/#shore")}>Say hello</LiquidButton>
           </div>
         </div>

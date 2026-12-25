@@ -16,7 +16,10 @@ class ExperienceStore {
   phase: ExperiencePhase = "splash";
   ripples: Ripple[] = [];
   rippleUntil = 0;
-  pointer = { x: 0.5, y: 0.5, active: false };
+  /** known: it has been somewhere. mouse: it hovers, unlike a finger.
+   *  onControl: it is over something to press. */
+  pointer = { x: 0.5, y: 0.5, active: false, known: false, mouse: false, onControl: false };
+  pointerMovedAt = -Infinity;
   scrollY = 0;
   waveOffset = 0;
   diveProgress = 0;
@@ -45,13 +48,17 @@ class ExperienceStore {
     this.emit();
   }
 
-  setPointer(x: number, y: number, active = true) {
+  setPointer(x: number, y: number, active: boolean, mouse: boolean, onControl: boolean) {
     if (active && (x !== this.pointer.x || y !== this.pointer.y)) {
-      this.rippleUntil = performance.now() + 3200;
+      this.pointerMovedAt = performance.now();
+      this.rippleUntil = this.pointerMovedAt + 3200;
     }
+    this.pointer.known = true;
+    this.pointer.mouse = mouse;
     this.pointer.x = x;
     this.pointer.y = y;
     this.pointer.active = active;
+    this.pointer.onControl = onControl;
   }
 
   setScrollY(y: number) {

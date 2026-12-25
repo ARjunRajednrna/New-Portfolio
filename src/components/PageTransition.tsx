@@ -8,21 +8,31 @@ import {
   createContext,
   useCallback,
   useContext,
+  useMemo,
   useRef,
-  useState,
   type ReactNode,
 } from "react";
+import { swash } from "@/components/webgl/swashStore";
+import { arriveBelow, canWhirl, openWhirl, placeOf, reachFor } from "@/components/webgl/whirlpool";
+import type { Whirl } from "@/components/webgl/whirlShape";
 import { experience } from "@/lib/experience-store";
 
 gsap.registerPlugin(useGSAP);
 
 type TransitionApi = {
+  /** Swims to another part of the page, or to another page. */
   diveTo: (href: string) => void;
+  /** Goes to a project by way of its bubble. sure: it was pressed, not just
+   *  passed over, so nothing calls the diver back. */
+  enter: (href: string, bubble: HTMLElement, sure: boolean) => void;
 };
 
 const TransitionContext = createContext<TransitionApi>({
   diveTo: (href) => {
     window.location.href = href;
+  },
+  enter: (href, _, sure) => {
+    if (sure) window.location.href = href;
   },
 });
 
@@ -30,13 +40,24 @@ export function useDiveTransition() {
   return useContext(TransitionContext);
 }
 
+const isProject = (path: string) => path.startsWith("/work/");
+
 export function PageTransitionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const overlay = useRef<HTMLDivElement>(null);
   const veil = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = useRef(false);
   const pending = useRef<string | null>(null);
+
+  const sink = useCallback((href: string, from: Whirl["from"]) => {
+    if (busy.current) return;
+    busy.current = true;
+    openWhirl(from, () => router.push(href, { scroll: false }), (arrived) => {
+      busy.current = false;
+      if (!arrived) window.location.assign(href);
+    });
+  }, [router]);
 
   const diveTo = useCallback(
     (href: string) => {
@@ -44,21 +65,26 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
       if (pathname === "/") {
         const target = document.getElementById(hash || href.slice(1) || "surface");
         if (target) {
-          const lenis = Lenis.get(document.documentElement);
-          if (lenis) {
-            lenis.scrollTo(target, {
-              duration: 1.25, easing: (t) => .5 - .5 * Math.cos(Math.PI * t),
-              onComplete: () => target.focus({ preventScroll: true }),
-            });
+          const arrived = () => target.focus({ preventScroll: true });
+          if (swash.travel) {
+            swash.travel(target.getBoundingClientRect().top + window.scrollY, arrived);
           } else {
             target.scrollIntoView({ behavior: "instant" });
-            target.focus({ preventScroll: true });
+            arrived();
           }
           return;
         }
       }
-      if (busy || path === pathname) return;
-      setBusy(true);
+      if (busy.current || path === pathname) return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        router.push(href);
+        return;
+      }
+      if (isProject(path) && canWhirl()) {
+        sink(href, { x: 0, y: 0, radius: 0.12 });
+        return;
+      }
+      busy.current = true;
       pending.current = path;
       experience.setPhase("diving");
 
@@ -103,12 +129,21 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
           experience.addRipple(0.5, 0.5, 0.7, 0.05);
         }, 0.35);
     },
-    [busy, pathname, router]
+    [pathname, router, sink]
+  );
+
+  const enter = useCallback(
+    (href: string, bubble: HTMLElement, sure: boolean) => {
+      if (busy.current) return;
+      if (canWhirl()) reachFor(bubble, sure, () => sink(href, placeOf(bubble)));
+      else if (sure) diveTo(href);
+    },
+    [diveTo, sink]
   );
 
   // Emerge when route changes after dive
   useGSAP(() => {
-    if (!pending.current) return;
+    if (arriveBelow() || !pending.current) return;
     if (pathname !== pending.current) return;
 
     experience.setPhase("emerging");
@@ -119,7 +154,7 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
         experience.setDiveProgress(0);
         experience.setPhase("ready");
         pending.current = null;
-        setBusy(false);
+        busy.current = false;
         gsap.set(overlay.current, { autoAlpha: 0, pointerEvents: "none" });
         // A leftover filter would re-anchor the fixed header to the page.
         gsap.set(".page-shell", { clearProps: "transform,opacity,filter" });
@@ -160,8 +195,9 @@ export function PageTransitionProvider({ children }: { children: ReactNode }) {
     );
   }, [pathname]);
 
+  const api = useMemo(() => ({ diveTo, enter }), [diveTo, enter]);
   return (
-    <TransitionContext.Provider value={{ diveTo }}>
+    <TransitionContext.Provider value={api}>
       {children}
       <div ref={overlay} className="dive-overlay" aria-hidden="true">
         <div ref={veil} className="dive-veil" />

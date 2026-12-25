@@ -1,17 +1,37 @@
+import { TRACK } from "./waveShape";
+import { whirl } from "./whirlStore";
+
 /**
- * Mutable per-frame state shared by the DOM (ScrollTrigger, pointer handlers)
- * and the persistent canvas. Nothing here triggers a React render.
+ * Mutable per-frame state shared by the DOM (scrolling, pointer handlers), the
+ * persistent canvas and the diver. Nothing here triggers a React render.
  */
 export const swash = {
-  /** 0 = sheet below the viewport, 1 = fully drained. */
-  progress: 0,
-  /** Which boundary the wave belongs to; varies the shape of its crest. */
+  /** A set of waves is carrying the page to another section. */
+  on: false,
+  /** Counts them. */
+  set: 0,
+  /** The diver is still falling, or finding his way back. */
+  tumbling: false,
+  /** How much of that has played, 0 to 1. See waveShape.ts. */
+  u: 0,
+  /** How much plays in a second; negative while the waves draw back. */
+  rate: 0,
+  /** Scrolling up: the waves come in from the top edge. */
+  fromTop: false,
+  /** -1 when the whole picture is turned left to right. */
+  flip: 1,
+  /** Varies the shape of the crests from one set to the next. */
   seed: 0,
-  /** Smoothed, normalised scroll velocity in [-1, 1]. */
-  velocity: 0,
-  velocityTarget: 0,
-  /** True while the depth scale is dragged, so section snapping stays out of the way. */
-  holdSnap: false,
+  /** Where the board has just been: across, up from the foot of the big wave,
+   *  and how fresh its mark is. */
+  track: Array.from({ length: TRACK }, () => [0, -9, 0]),
+  /** The board itself: across, up, which way it points, how hard it cuts in. */
+  board: [0, -9, 0, 0],
+  /** True while the depth scale is dragged: the page then simply scrolls by. */
+  held: false,
+  /** Takes the visitor to a scroll position, on a set of waves if that is in
+   *  another section. Null while there are none. */
+  travel: null as ((y: number, arrived?: () => void) => void) | null,
 };
 
 /** Localised ripples drawn over one hovered preview image. */
@@ -23,10 +43,9 @@ export const hoverRipple = {
   target: 0,
 };
 
-export const isSwashing = () => swash.progress > 0 && swash.progress < 1;
 export const isRippling = () =>
   hoverRipple.element !== null && (hoverRipple.target > 0 || hoverRipple.strength > 0.004);
-export const needsOverlay = () => isSwashing() || isRippling();
+export const needsOverlay = () => swash.on || whirl.on || isRippling();
 
 /** Whether the OGL pass is currently attached to the canvas, for telemetry. */
 let active = false;

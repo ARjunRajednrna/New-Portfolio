@@ -67,14 +67,14 @@ export default function ProjectCard({ project, index, total, onOpen }: Props) {
       hoverRipple.target = 0;
       onOpen();
     }}>
-      <span ref={preview} className={`project-card__preview preview-${project.id}`}>
+      <span ref={preview} className={`project-card__preview preview-${project.slug}`}>
         {project.image
           ? <Image src={project.image} alt="" fill loading="eager" sizes="(max-width: 760px) 90vw, 38rem" />
           : <Artwork index={index - 1} />}
       </span>
       <span className="project-card__meta">
         <span>{pad(index + 1)} / {pad(total)}</span>
-        <span>{project.type}, {project.year}</span>
+        <span>{[project.type, project.year].filter(Boolean).join(", ")}</span>
       </span>
       <span className="project-card__title">{project.title}</span>
       <span className="project-card__summary">{project.summary}</span>

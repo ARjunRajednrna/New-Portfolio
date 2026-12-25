@@ -1,270 +1,259 @@
 /**
- * Everything editable about the portfolio lives here.
- *
- * TODO(Arjun): replace the placeholder contact details, the LinkedIn and X
- * URLs, and public/resume.pdf before publishing.
+ * Everything editable about the portfolio lives here. The facts come from the
+ * resume in public/resume.pdf and from the README files on GitHub.
  */
 export const profile = {
-  name: "Arjun",
-  role: "Creative developer",
+  name: "Arjun Rajendran",
+  role: "Full-stack developer",
   location: "Mumbai",
   timeZone: "Asia/Kolkata",
-  available: true,
-  email: "hello@example.com",
+  email: "arjunrajendran62@gmail.com",
   resume: "/resume.pdf",
-  resumeFileName: "Arjun-Resume.pdf",
+  resumeFileName: "Arjun-Rajendran-Resume.pdf",
 } as const;
 
 export const socials = [
   { id: "github", label: "GitHub", href: "https://github.com/ARjunRajednrna" },
-  { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/" },
-  { id: "x", label: "X", href: "https://x.com/" },
+  { id: "linkedin", label: "LinkedIn", href: "https://linkedin.com/in/arjunrajendran24" },
 ] as const;
 
+/** The parts of the page on the way down, and how far under water each one is.
+ *  The last of them is ashore again. */
 export const depths = [
-  { id: "surface", label: "Surface", depth: 0 },
-  { id: "depths", label: "Depths", depth: 200 },
-  { id: "tide", label: "Tide", depth: 1000 },
-  { id: "shore", label: "Shore", depth: 4000 },
+  { id: "surface", label: "Home", depth: 0 },
+  { id: "depths", label: "Work", depth: 120 },
+  { id: "tide", label: "About", depth: 300 },
+  { id: "shore", label: "Contact", depth: 0 },
 ] as const;
 
 export const formatDepth = (metres: number) => {
   const value = Math.round(metres);
-  return value === 0 ? "0m" : `-${value.toLocaleString("en-US")}m`;
+  return value === 0 ? "0 m" : `−${value.toLocaleString("en-US")} m`;
 };
 
-export type CodeSample = { file: string; language: "ts" | "glsl"; code: string };
-
 export type Project = {
-  id: string;
+  slug: string;
   title: string;
+  /** What it is, in two or three words. */
   type: string;
-  year: string;
+  /** How I came to it. */
+  role: string;
+  year?: string;
   summary: string;
   overview: string;
+  /** What went into it. */
+  parts: { label: string; detail: string }[];
   tags: string[];
-  architecture: { label: string; detail: string }[];
-  /** Engineering targets for the build, not measured business results. */
-  metrics: { value: string; label: string }[];
-  sample: CodeSample;
+  /** Results as published with the project. */
+  results?: { value: string; label: string }[];
   image?: string;
-  /** Leave undefined until there is a real URL to open. */
   live?: string;
   repo?: string;
 };
 
+/** Three from the resume first, then the ones on GitHub. */
 export const projects: Project[] = [
   {
-    id: "beneath-the-surface",
-    title: "Beneath the Surface",
-    type: "Immersive portfolio",
-    year: "2026",
-    summary: "This site: one continuous dive, with every wave drawn on a single WebGL canvas.",
+    slug: "pranite-essentials",
+    title: "Pranite Essentials",
+    type: "Online store",
+    role: "Freelance, solo",
+    summary: "A headless Shopify storefront that took the place of the shop’s old theme.",
     overview:
-      "A portfolio staged as a descent. The intro, the pointer ripples and the swash between sections all share one persistent canvas, so moving down the page never starts a new scene.",
-    tags: ["Next.js", "OGL", "Three.js", "GSAP"],
-    architecture: [
-      { label: "Shared context", detail: "Three.js renders the water. An OGL pass then draws the swash on the same WebGL2 context and hands the GL state back." },
-      { label: "Scroll as input", detail: "ScrollTrigger writes progress and velocity into a plain object. The shader reads it each frame, with no React renders in between." },
-      { label: "Graceful exits", detail: "Reduced motion removes the canvas, blur and snapping. The content stays exactly where it is." },
+      "Pranite Essentials sells through Shopify. I replaced its old theme with a storefront of its own on the Next.js App Router. Shopify still runs the checkout and the customer accounts. The shop in front of them is new.",
+    parts: [
+      { label: "Products", detail: "Products, variants and prices come from the Shopify Storefront API over GraphQL." },
+      { label: "Cart", detail: "Server Actions and an httpOnly cookie keep the cart. Checkout is handed over to Shopify." },
+      { label: "Speed", detail: "The hero is built to load first, images are AVIF and WebP, and there are reduced-motion and low-power modes." },
+      { label: "Search", detail: "Permanent redirects keep the old links working. A sitemap, robots rules, and Product and FAQ data in JSON-LD help search engines." },
+      { label: "Extras", detail: "Judge.me reviews with photo uploads, stored on Vercel Blob, and enquiries for bulk orders." },
     ],
-    metrics: [
-      { value: "1", label: "WebGL context" },
-      { value: "60 fps", label: "Swash target" },
-      { value: "0", label: "React renders per wave frame" },
+    tags: ["Next.js 15", "React 19", "TypeScript", "Tailwind CSS 4", "Shopify Storefront API", "GraphQL", "GSAP", "Motion"],
+    live: "https://www.praniteessentials.com/",
+  },
+  {
+    slug: "attendance-platform",
+    title: "Attendance Management Platform",
+    type: "Biometric attendance",
+    role: "Solo",
+    summary: "Attendance from biometric and face readers, live on one dashboard.",
+    overview:
+      "An organisation signs up, registers its employees and its devices, and attendance then comes in by itself. I built all of it, from the APIs the devices talk to up to the dashboard.",
+    parts: [
+      { label: "Device sync", detail: "REST APIs take in the logs of biometric and face-authentication devices. A log that arrives twice is stored once, every sync leaves an audit trail, and each device has its own API key." },
+      { label: "Live dashboard", detail: "Socket.io and Recharts show attendance as it comes in." },
+      { label: "Reports", detail: "Registered users, who is present today, and the devices." },
+      { label: "Access", detail: "Separate roles for Super Admins, Org Admins and Device Operators, secured with JWT, Helmet and CORS." },
     ],
-    sample: {
-      file: "swashPass.ts",
-      language: "ts",
-      code: `// getContext() returns the context Three.js already uses.
-const renderer = new Renderer({ canvas, autoClear: false });
-
-function draw(seconds: number) {
-  takeOver();                       // forget OGL's cached GL state
-  water.uSwashProgress.value = swash.progress;
-  water.uVelocity.value = swash.velocity;
-  swashProgram.use();
-  triangle.draw({ program: swashProgram });
-}`,
-    },
-    image: "/work/beneath-the-surface.webp",
+    tags: ["React 19", "TypeScript", "Vite", "Tailwind CSS 4", "TanStack Query", "Recharts", "Express.js", "PostgreSQL", "Prisma", "Socket.io", "JWT", "Zod"],
+  },
+  {
+    slug: "ai-legal-assistant",
+    title: "AI Legal Assistant",
+    type: "Indian law, in a chat",
+    role: "Team project at Arka Infotech",
+    summary: "Ask about Indian law and get an answer that stays with its sources.",
+    overview:
+      "A chat assistant that answers from more than 1,500 sections of Indian law: the Constitution, BNS, BNSS, BSA and selected Acts. A team at Arka Infotech built it, and these are the parts I worked on.",
+    parts: [
+      { label: "Finding the law", detail: "Article and section lookup, filters for jurisdiction, and a check of the citations, so that answers stay grounded in the text." },
+      { label: "Hybrid search", detail: "pgvector searches by meaning and PostgreSQL by words. Reciprocal Rank Fusion merges the two, and a cross-encoder puts the best first." },
+      { label: "Trusted fallback", detail: "When its own library is not enough it looks to Indian Kanoon, India Code, eGazette, RBI and the Supreme Court." },
+      { label: "Streaming", detail: "Answers arrive over Server-Sent Events, with news of what is being looked up." },
+      { label: "Papers and languages", detail: "It takes in PDF, DOCX and images with Indic OCR, and answers in Hindi, Marathi, Gujarati and Tamil through an IndicTrans2 service." },
+    ],
+    tags: ["TypeScript", "Express.js", "PostgreSQL", "pgvector", "Prisma", "FastAPI", "Claude / Gemini", "IndicTrans2"],
+  },
+  {
+    slug: "resume-builder",
+    title: "Resume Builder",
+    type: "AI resume tailoring",
+    role: "On GitHub",
+    year: "2026",
+    summary: "Upload a resume, paste a job description, and get a version written for that job.",
+    overview:
+      "Google Gemini reads the resume next to the job description, writes a version that fits the job, and says how well the two match.",
+    parts: [
+      { label: "In", detail: "A resume as a PDF, read with pdf-parse and pdf-lib, and the text of the job description." },
+      { label: "Out", detail: "An optimised resume, with feedback on the match score." },
+    ],
+    tags: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS 4", "Google Gemini", "pdf-parse", "pdf-lib"],
+    repo: "https://github.com/ARjunRajednrna/Resume-Builder",
+  },
+  {
+    slug: "air-quality-prediction",
+    title: "Air Quality Prediction",
+    type: "Machine learning study",
+    role: "Academic project, Thakur College of Science and Commerce",
+    year: "2025",
+    summary: "Predicting the air quality index from six pollutants.",
+    overview:
+      "The study predicts PM2.5, PM10, NO₂, SO₂, CO and O₃, sorts the air from Good to Severe by the Indian national standard, and forecasts how it will change. It was published as “Air Quality Forecasting Using AI/ML” in IJARESM in March 2025.",
+    parts: [
+      { label: "Hybrid model", detail: "A convolutional network, XGBoost and linear regression, stacked into one." },
+      { label: "Classifiers", detail: "Logistic regression reached 97.00 % accuracy, a support vector machine 96.00 %." },
+      { label: "Forecast", detail: "Holt’s linear exponential smoothing looks ahead, with a mean absolute error of 5.6." },
+    ],
+    results: [
+      { value: "97.07 %", label: "Accuracy of the hybrid model" },
+      { value: "5.2", label: "Mean absolute error" },
+      { value: "7.1", label: "Root mean square error" },
+    ],
+    tags: ["Jupyter Notebook", "Logistic regression", "SVM", "CNN", "XGBoost", "Holt’s smoothing"],
+    repo: "https://github.com/ARjunRajednrna/-AQI-Prediction-Using-Machine-Learning-",
+  },
+  {
+    slug: "online-editor",
+    title: "Online Editor",
+    type: "Code in the browser",
+    role: "On GitHub",
+    year: "2025",
+    summary: "Write and run code in many languages without leaving the browser.",
+    overview:
+      "The Monaco editor to write in, and the Judge0 API to compile and run what was written.",
+    parts: [
+      { label: "Languages", detail: "JavaScript, Python, C++, Java, C#, PHP and more." },
+      { label: "Running", detail: "Ctrl + Enter runs the code with your own input, then shows the output, the time and the memory it took." },
+      { label: "Themes", detail: "The editor can change its colours." },
+    ],
+    tags: ["React", "Monaco Editor", "Judge0 API", "Tailwind CSS", "Axios"],
+    live: "https://online-editor-alpha.vercel.app",
+    repo: "https://github.com/ARjunRajednrna/Online-Editor",
+  },
+  {
+    slug: "cryptonow",
+    title: "CryptoNow",
+    type: "Live crypto prices",
+    role: "On GitHub",
+    year: "2025",
+    summary: "A dashboard of live cryptocurrency prices.",
+    overview:
+      "Search for a coin, open it, and see its price, its volume and its history. The data comes from the CoinGecko API.",
+    parts: [
+      { label: "Prices", detail: "The top cryptocurrencies, up to date." },
+      { label: "Coins", detail: "Every coin has a page of its own, through React Router." },
+      { label: "Screens", detail: "It works on phones as well as on desktops." },
+    ],
+    tags: ["React", "React Router", "CoinGecko API", "CSS Modules"],
+    repo: "https://github.com/ARjunRajednrna/CryptoNow",
+  },
+  {
+    slug: "beneath-the-surface",
+    title: "This Website",
+    type: "The sea you are in",
+    role: "On GitHub",
+    year: "2026",
+    summary: "One long dive, from the rock down to the seabed and back to the shore.",
+    overview:
+      "A portfolio told as a dive. A diver leaps off a rock and becomes your pointer, waves carry you from one part to the next, and every project waits in a bubble.",
+    parts: [
+      { label: "The water", detail: "Three.js draws the sea, and a simulation moves it wherever the diver swims." },
+      { label: "Waves and whirlpool", detail: "Shaders drawn with OGL on the same canvas as the sea." },
+      { label: "Without the show", detail: "If your system asks for less motion, the same words are on a plain, still page." },
+    ],
+    tags: ["Next.js", "React", "TypeScript", "Three.js", "OGL", "GSAP", "Lenis"],
     repo: "https://github.com/ARjunRajednrna/New-Portfolio",
   },
-  {
-    id: "lumen-drift",
-    title: "Lumen Drift",
-    type: "Interactive identity",
-    year: "2025",
-    summary: "An interactive brand world with fluid WebGL transitions.",
-    overview:
-      "A study in how a brand can move. Light trails carry the eye from one composition to the next without a hard cut.",
-    tags: ["WebGL", "Motion", "Art direction"],
-    architecture: [
-      { label: "Flow mask", detail: "A noise-warped threshold decides which composition each pixel belongs to, so the seam travels like light." },
-      { label: "One timeline", detail: "Type, colour and shader progress are tweened together and can be reversed at any point." },
-      { label: "Still fallback", detail: "Every composition also stands alone as a static layout." },
-    ],
-    metrics: [
-      { value: "16.7 ms", label: "Frame budget" },
-      { value: "1", label: "Draw call per transition" },
-      { value: "2", label: "Textures in flight" },
-    ],
-    sample: {
-      file: "drift.frag",
-      language: "glsl",
-      code: `// The seam between two compositions follows the flow.
-float flow = fbm(vUv * 3.0 + uTime * 0.05);
-float edge = uProgress * 1.4 - 0.2;
-float mask = smoothstep(edge - 0.12, edge + 0.12, vUv.x + flow * 0.3);
-
-vec3 from = texture(uFrom, vUv + flow * (1.0 - mask) * 0.04).rgb;
-vec3 to = texture(uTo, vUv).rgb;
-outColor = vec4(mix(to, from, mask), 1.0);`,
-    },
-  },
-  {
-    id: "harbor-atlas",
-    title: "Harbor Atlas",
-    type: "Editorial platform",
-    year: "2024",
-    summary: "Spatial storytelling for a coastal design studio.",
-    overview:
-      "A coastal archive organized like a map. The work moves between a wide view of the shoreline and individual design stories.",
-    tags: ["Spatial design", "Editorial", "Interaction"],
-    architecture: [
-      { label: "Camera model", detail: "Pan and zoom are one transform. Stories are places on the map, not separate pages." },
-      { label: "Addressable views", detail: "Each story keeps its own URL, so the back button returns to the same stretch of coast." },
-      { label: "Reading order", detail: "The map sits over a plain list, which stays available to keyboards and screen readers." },
-    ],
-    metrics: [
-      { value: "1", label: "Transform per frame" },
-      { value: "100%", label: "Stories with a URL" },
-      { value: "AA", label: "Contrast target" },
-    ],
-    sample: {
-      file: "camera.ts",
-      language: "ts",
-      code: `type Camera = { x: number; y: number; zoom: number };
-
-/** Zoom around the pointer, keeping the coast beneath it still. */
-export function zoomAt(camera: Camera, px: number, py: number, factor: number): Camera {
-  const zoom = Math.min(8, Math.max(1, camera.zoom * factor));
-  const ratio = zoom / camera.zoom;
-  return {
-    x: px - (px - camera.x) * ratio,
-    y: py - (py - camera.y) * ratio,
-    zoom,
-  };
-}`,
-    },
-  },
-  {
-    id: "cascade-os",
-    title: "Cascade OS",
-    type: "Product experience",
-    year: "2024",
-    summary: "A product story told through scroll-driven layers.",
-    overview:
-      "A product walkthrough built around scroll position. Layers of the interface separate, reveal their purpose, and come back together.",
-    tags: ["Interface design", "Scroll", "Motion"],
-    architecture: [
-      { label: "Real interface", detail: "The layers are live components rather than video, so the text stays sharp and selectable." },
-      { label: "Scrubbed timeline", detail: "One GSAP timeline covers the full story. Scroll position is the playhead." },
-      { label: "Compositor only", detail: "Layers move with transforms and opacity, which keeps layout out of the animation loop." },
-    ],
-    metrics: [
-      { value: "60 fps", label: "Scroll target" },
-      { value: "0", label: "Layout passes while scrubbing" },
-      { value: "7", label: "Interface layers" },
-    ],
-    sample: {
-      file: "layers.ts",
-      language: "ts",
-      code: `const story = gsap.timeline({
-  scrollTrigger: { trigger: stage, pin: true, scrub: 0.6, end: "+=300%" },
-});
-
-story
-  .to(layers, { z: (i) => i * 90, rotateX: 52, stagger: 0.04 })
-  .to(captions, { autoAlpha: 1, stagger: 0.3 })
-  .to(layers, { z: 0, rotateX: 0, stagger: { each: 0.04, from: "end" } });`,
-    },
-  },
 ];
 
-export type Capability = {
+/** What lies on the seabed, newest first: the way one digs. */
+export type Layer = {
   id: string;
-  tab: string;
+  when: string;
   title: string;
-  description: string;
-  sample?: CodeSample;
+  place: string;
+  points?: string[];
+  extra?: { text: string; href?: string }[];
 };
 
-export const capabilities: Capability[] = [
+export const layers: Layer[] = [
   {
-    id: "architecture",
-    tab: "Architecture",
-    title: "Typed from the edge inward",
-    description:
-      "Requests are parsed once at the boundary. Everything after that works with a known shape.",
-    sample: {
-      file: "api/contact/route.ts",
-      language: "ts",
-      code: `import { z } from "zod";
-
-const Message = z.object({
-  name: z.string().trim().min(2).max(80),
-  email: z.email(),
-  message: z.string().trim().min(10).max(4000),
-});
-type Message = z.infer<typeof Message>;
-
-export async function POST(request: Request) {
-  const body = Message.safeParse(await request.json());
-  if (!body.success) {
-    return Response.json(z.flattenError(body.error), { status: 422 });
-  }
-  await deliver(body.data satisfies Message);
-  return Response.json({ ok: true }, { status: 201 });
-}`,
-    },
+    id: "arka",
+    when: "Nov 2025 – now",
+    title: "Software Developer",
+    place: "Arka Infotech Software Solutions, Mumbai",
+    points: [
+      "Full-stack web apps, from the data model to the admin screens: admin platforms and game backends.",
+      "REST APIs and dashboards for players, transactions, distributors and daily figures, across game and lucky-draw products.",
+      "Access by role for Admins, Super Distributors, Distributors and Retailers, with JWT sign-in, hashed passwords, rate limits and checked input.",
+      "MongoDB data models, indexes and faster queries.",
+      "Backends for Godot game clients, for multiplayer and data-driven play.",
+    ],
   },
   {
-    id: "motion",
-    tab: "Motion & Shaders",
-    title: "The wave you just scrolled through",
-    description:
-      "The crest is a parabola. Scroll velocity lifts it, and gravity takes over once it slows.",
-    sample: {
-      file: "swash.frag",
-      language: "glsl",
-      code: `// Surge slows into the crest, then drains.
-float surge = 1.0 - pow(1.0 - clamp(p / 0.6, 0.0, 1.0), 2.3);
-float drain = smoothstep(0.56, 1.0, p);
-
-// The middle of the sheet always runs ahead of its edges.
-float centerCurve = 1.0 - pow(abs(uv.x - 0.5) * 1.6, 2.0) * 0.14;
-float front = (mix(-0.12, 0.96, surge) - 0.30 * drain * drain)
-            * centerCurve + 0.045 * uVelocity;
-
-// Clear water: only glancing angles reflect.
-vec3 N = normalize(vec3(-slope * 1.35, 1.0));
-float fresnel = 0.02 + 0.98 * pow(1.0 - N.z, 3.0);`,
-    },
+    id: "masters",
+    when: "2026",
+    title: "Master in Information Technology",
+    place: "Thakur College of Science and Commerce, CGPA 7.64",
+    extra: [{ text: "Introduction to Model Context Protocol, Anthropic Education", href: "https://verify.skilljar.com/c/5ss4ekvp4g77" }],
   },
   {
-    id: "production",
-    tab: "Production",
-    title: "Every push earns its deploy",
-    description: "Types, lint and the production build have to pass before anything reaches the edge.",
+    id: "python",
+    when: "2025",
+    title: "Air Quality Forecasting Using AI/ML",
+    place: "Paper published in IJARESM",
+    extra: [{ text: "Python 101 for Data Science, IBM", href: "https://courses.cognitiveclass.ai/certificates/9f35474d0cb8465dae39fee879dac232" }],
+  },
+  {
+    id: "bachelors",
+    when: "2023",
+    title: "Bachelor in Information Technology",
+    place: "Lords Universal College, CGPA 8.90",
+  },
+  {
+    id: "hsc",
+    when: "2020",
+    title: "Higher Secondary Certificate",
+    place: "Nirmala Memorial Foundation College of Commerce & Science, GPA 7.37",
   },
 ];
 
-export const pipeline = [
-  { step: "Typecheck", command: "tsc --noEmit" },
-  { step: "Lint", command: "eslint" },
-  { step: "Build", command: "next build" },
-  { step: "Deploy", command: "edge / production" },
+export const skills = [
+  { group: "Languages", names: ["TypeScript", "JavaScript", "Python", "SQL"] },
+  { group: "Frontend", names: ["React", "Next.js", "Vite", "TanStack Query", "HTML", "CSS", "Tailwind CSS", "Recharts"] },
+  { group: "Backend", names: ["Node.js", "Express.js", "FastAPI", "REST APIs", "GraphQL", "Socket.io", "Server-Sent Events", "Zod"] },
+  { group: "Data", names: ["MongoDB", "PostgreSQL", "pgvector", "Prisma"] },
+  { group: "Security", names: ["JWT", "RBAC", "API keys", "Password hashing", "Rate limiting", "Helmet", "CORS"] },
+  { group: "AI", names: ["RAG", "Hybrid retrieval", "Vector search", "Reranking", "IndicTrans2", "Claude", "Gemini"] },
+  { group: "Tools", names: ["Git", "GitHub", "Cursor", "MongoDB Compass", "Android Studio", "Godot", "Shopify"] },
 ] as const;
-
-export const uptime = "99.98%";

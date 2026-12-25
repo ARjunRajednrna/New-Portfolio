@@ -1,4 +1,5 @@
 import Lenis from "lenis";
+import { swash } from "@/components/webgl/swashStore";
 import { profile } from "@/data/portfolioData";
 import { toast } from "./toast";
 
@@ -26,6 +27,10 @@ export function downloadResume() {
 
 /** Lenis owns window.scrollTo while it runs; without it, scroll natively. */
 export function scrollToY(y: number, immediate = false) {
+  if (!immediate && swash.travel) {
+    swash.travel(y);
+    return;
+  }
   const lenis = Lenis.get(document.documentElement);
   if (lenis) lenis.scrollTo(y, immediate ? { immediate: true } : { duration: 1.25 });
   else window.scrollTo({ top: y, behavior: "auto" });

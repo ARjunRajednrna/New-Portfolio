@@ -56,6 +56,8 @@ export default function DepthScrollbar() {
     let idle: ReturnType<typeof setTimeout> | undefined;
 
     const paint = () => {
+      // The page may be on its way out already.
+      if (!indicator.current) return;
       gsap.set(indicator.current, { y: state.fraction * railHeight });
       const depth = between(metres, state.fraction);
       const text = formatDepth(depth);
@@ -92,21 +94,25 @@ export default function DepthScrollbar() {
     const onDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       dragging = true;
-      swash.holdSnap = true;
       startY = event.clientY;
       rail.setPointerCapture(event.pointerId);
-      scrollToPointer(event, false);
       wake();
     };
     const onMove = (event: PointerEvent) => {
       if (dragging && Math.abs(event.clientY - startY) > 3) {
         startY = Infinity; // Past the click threshold: follow the pointer from here on.
+        swash.held = true;
         scrollToPointer(event, true);
       }
     };
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
+      if (!dragging) return;
       dragging = false;
-      swash.holdSnap = false;
+      if (swash.held) {
+        // Let go between two sections, it drifts to the nearer one.
+        swash.held = false;
+        scrollToY(window.scrollY);
+      } else if (event.type === "pointerup") scrollToPointer(event, false);
       wake();
     };
     const onEnter = () => { hovering = true; wake(); };
@@ -118,6 +124,7 @@ export default function DepthScrollbar() {
     window.addEventListener("scroll", onScroll, { passive: true });
     rail.addEventListener("pointerdown", onDown);
     rail.addEventListener("pointermove", onMove);
+    rail.addEventListener("pointerup", onUp);
     rail.addEventListener("lostpointercapture", onUp);
     host.addEventListener("pointerenter", onEnter);
     host.addEventListener("pointerleave", onLeave);
@@ -127,10 +134,11 @@ export default function DepthScrollbar() {
       clearTimeout(idle);
       resize.disconnect();
       moveTo.tween.kill();
-      swash.holdSnap = false;
+      swash.held = false;
       window.removeEventListener("scroll", onScroll);
       rail.removeEventListener("pointerdown", onDown);
       rail.removeEventListener("pointermove", onMove);
+      rail.removeEventListener("pointerup", onUp);
       rail.removeEventListener("lostpointercapture", onUp);
       host.removeEventListener("pointerenter", onEnter);
       host.removeEventListener("pointerleave", onLeave);
@@ -154,7 +162,7 @@ export default function DepthScrollbar() {
     <div ref={root} className="depth-scale fixed right-5 z-40" data-idle="false">
       <div ref={track} className="depth-scale__track" role="slider" tabIndex={0}
         aria-label="Page depth" aria-orientation="vertical" aria-controls="surface"
-        aria-valuemin={0} aria-valuemax={metres[last]} aria-valuenow={0} aria-valuetext="0m"
+        aria-valuemin={0} aria-valuemax={Math.max(...metres)} aria-valuenow={0} aria-valuetext="0 m"
         onKeyDown={onKeyDown}>
         {depths.map(({ id, label, depth }, index) => (
           <span key={id} className="depth-scale__mark" style={{ top: `${(index / last) * 100}%` }}>
@@ -162,7 +170,7 @@ export default function DepthScrollbar() {
           </span>
         ))}
         <div ref={indicator} className="depth-scale__indicator">
-          <span ref={readout}>0m</span>
+          <span ref={readout}>0 m</span>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cormorant, Outfit } from "next/font/google";
 import ExperienceShell from "@/components/ExperienceShell";
+import { profile } from "@/data/portfolioData";
 import "./globals.css";
 import "../surge/portfolio.css";
 import "../components/sections/sections.css";
@@ -21,9 +22,9 @@ const sans = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "Arjun — Beneath the Surface",
+  title: { default: `${profile.name} – ${profile.role}`, template: `%s – ${profile.name}` },
   description:
-    "Immersive personal portfolio — creative development with an ocean atmosphere.",
+    `${profile.role} in ${profile.location}, working with Next.js, React, Node.js and TypeScript. Dive in and find what is down there.`,
 };
 
 /** Immersive WebGL shell is intentionally client-gated. */

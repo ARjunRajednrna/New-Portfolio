@@ -168,6 +168,16 @@
   border-right: 1px solid #d7ffff30;
   transform: rotate(-38deg);
 }
+/* All light until the diver gets there: see dive.ts. */
+.tide-globe::after {
+  content: "";
+  position: absolute;
+  inset: -9%;
+  border-radius: 50%;
+  background: radial-gradient(circle,#f3fffd 14%,#a6f8f0 36%,#3fdcd6b0 54%,transparent 70%);
+  opacity: var(--lit,0);
+}
+html.is-splashing .tide-globe::after { will-change: opacity; }
 .tide-globe i { inset: auto auto 5% 3%; width: 12%; aspect-ratio: 1; }
 .tide-globe i:nth-of-type(2) { inset: 13% 0 auto auto; width: 7%; }
 .tide-globe i:nth-of-type(3) { inset: auto 5% -4% auto; width: 4%; }

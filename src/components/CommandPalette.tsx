@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useDiveTransition } from "@/components/PageTransition";
-import { depths, formatDepth, socials } from "@/data/portfolioData";
+import { depths, formatDepth, projects, socials } from "@/data/portfolioData";
 import { useDialog } from "@/hooks/useDialog";
 import { copyEmail, downloadResume, viewResume } from "@/lib/actions";
 
@@ -19,6 +19,9 @@ export default function CommandPalette() {
   const commands: Command[] = [
     ...depths.map(({ id, label, depth }) => ({
       id, group: "Navigate", label, hint: formatDepth(depth), run: () => diveTo(`/#${id}`),
+    })),
+    ...projects.map(({ slug, title, type }) => ({
+      id: slug, group: "Projects", label: title, hint: type, run: () => diveTo(`/work/${slug}`),
     })),
     { id: "resume", group: "Actions", label: "View Resume", hint: "New tab", run: viewResume },
     { id: "download", group: "Actions", label: "Download Resume PDF", hint: "PDF", run: downloadResume },

@@ -12,9 +12,12 @@ export type WaterAudioControls = {
   /** Resonant droplet impact at 100%. */
   droplet: () => void;
   preload: (signal: AbortSignal) => Promise<void>;
-  /** Impact, crown spray, then a plip for each bead at its landing time. */
-  plunk: (landings?: readonly number[]) => void;
-  underwater: () => void;
+  /** Impact and crown spray. */
+  plunk: () => void;
+  /** The sound of the deep, for so many seconds, getting darker on the way down. */
+  underwater: (seconds?: number) => void;
+  /** The light on the bottom opens. */
+  found: () => void;
   dispose: () => void;
 };
 
@@ -140,7 +143,7 @@ export function createWaterAudio(): WaterAudioControls {
     tone.stop(at + length + 0.02);
   };
 
-  const plunk = (landings: readonly number[] = []) => {
+  const plunk = () => {
     if (!enabled) return;
     const audio = ensure();
     if (!audio || !master) return;
@@ -187,19 +190,15 @@ export function createWaterAudio(): WaterAudioControls {
     band.frequency.exponentialRampToValueAtTime(1300, t + 0.8);
     const sprayGain = audio.createGain();
     sprayGain.gain.setValueAtTime(0.0001, t);
-    sprayGain.gain.exponentialRampToValueAtTime(0.12, t + 0.03);
+    sprayGain.gain.exponentialRampToValueAtTime(0.2, t + 0.03);
     sprayGain.gain.exponentialRampToValueAtTime(0.022, t + 0.32);
     sprayGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
     spray.connect(band).connect(sprayGain).connect(master);
     spray.start(t);
     spray.stop(t + 1);
-
-    for (const [i, landing] of landings.entries()) {
-      blip(audio, master, t + landing, 720 + ((i * 397) % 900), 0.045);
-    }
   };
 
-  const underwater = () => {
+  const underwater = (seconds = 4.5) => {
     if (!enabled && !ctx) return;
     const audio = ensure();
     if (!audio || !master) return;
@@ -216,19 +215,50 @@ export function createWaterAudio(): WaterAudioControls {
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(720, t);
     filter.frequency.exponentialRampToValueAtTime(235, t + .63);
+    filter.frequency.exponentialRampToValueAtTime(150, t + seconds * .8);
     const volume = audio.createGain();
     volume.gain.setValueAtTime(.001, t);
     volume.gain.linearRampToValueAtTime(.62, t + .22);
-    volume.gain.linearRampToValueAtTime(.41, t + 2);
-    volume.gain.linearRampToValueAtTime(0, t + 2.72);
+    volume.gain.linearRampToValueAtTime(.41, t + seconds - 1.3);
+    volume.gain.linearRampToValueAtTime(0, t + seconds);
     source.connect(filter).connect(volume).connect(master);
     source.start();
-    source.stop(t + 2.75);
+    source.stop(t + seconds + .05);
     // Bubbles streaming past the lens, thinning out as the water clears.
     for (let i = 0; i < 26; i++) {
-      const at = t + 1.9 * Math.random() ** 1.8;
+      const at = t + 3.2 * Math.random() ** 1.8;
       blip(audio, volume, at, 210 + 620 * Math.random() ** 2, 0.16 * (0.4 + 0.6 * Math.random()));
     }
+  };
+
+  const found = () => {
+    if (!enabled) return;
+    const audio = ensure();
+    if (!audio || !master) return;
+    const t = audio.currentTime;
+    // Glass bells far off in the water: they swell rather than strike.
+    const soft = audio.createBiquadFilter();
+    soft.type = "lowpass";
+    soft.frequency.setValueAtTime(420, t);
+    soft.frequency.exponentialRampToValueAtTime(2600, t + 0.9);
+    soft.connect(master);
+    [196, 293.7, 440, 587.3, 880].forEach((pitch, i) => {
+      const at = t + i * 0.085;
+      const level = 0.13 / (1 + i * 0.55);
+      // Two strings a hair apart, so that it shimmers.
+      for (const cents of [-4, 5]) {
+        const tone = audio.createOscillator();
+        const gain = audio.createGain();
+        tone.frequency.value = pitch;
+        tone.detune.value = cents;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(level, at + 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 2.6);
+        tone.connect(gain).connect(soft);
+        tone.start(at);
+        tone.stop(at + 2.7);
+      }
+    });
   };
 
   const droplet = () => {
@@ -278,6 +308,7 @@ export function createWaterAudio(): WaterAudioControls {
     preload,
     plunk,
     underwater,
+    found,
     swish,
     droplet,
     dispose,

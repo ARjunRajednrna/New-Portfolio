@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { CodeSample } from "@/data/portfolioData";
+
+export type CodeSample = { file: string; language: "ts" | "glsl"; code: string };
 
 const keywords = {
   ts: "import|from|export|const|let|type|async|await|function|return|if|else|new|typeof|satisfies",

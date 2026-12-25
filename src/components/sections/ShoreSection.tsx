@@ -5,7 +5,9 @@ import LiquidButton from "@/components/LiquidButton";
 import IstClock from "@/components/ui/IstClock";
 import { profile, socials } from "@/data/portfolioData";
 import { copyEmail } from "@/lib/actions";
+import Bottle from "./Bottle";
 import MessageDrawer from "./MessageDrawer";
+import Tally from "./Tally";
 
 export default function ShoreSection() {
   const [open, setOpen] = useState(false);
@@ -13,12 +15,16 @@ export default function ShoreSection() {
     <section id="shore" tabIndex={-1} aria-labelledby="shore-title">
       <div className="sea-section shore" data-swash-layer>
         <div className="sea-inner" data-refract>
-          <h2 className="shore__title" id="shore-title">Hire me to make <em>waves.</em></h2>
+          {/* The button below does the same, and says so. */}
+          <button type="button" className="bottle" tabIndex={-1} aria-hidden="true" onClick={() => setOpen(true)}>
+            <Bottle />
+          </button>
+          <h2 className="shore__title" id="shore-title">Back on <em>the shore</em></h2>
           <p className="lede">
-            I’m open to full-time roles and freelance projects. Tell me what you’re building.
+            <Tally />Put a message in the bottle, and I’ll find it.
           </p>
           <div className="shore__actions">
-            <LiquidButton onClick={() => setOpen(true)}>Send a message</LiquidButton>
+            <LiquidButton onClick={() => setOpen(true)}>Write a message</LiquidButton>
             <LiquidButton className="liquid-btn--ghost" onClick={() => void copyEmail()}>Copy email</LiquidButton>
           </div>
           <footer className="shore__footer">

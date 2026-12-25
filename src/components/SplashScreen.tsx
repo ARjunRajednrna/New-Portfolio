@@ -2,13 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createWaterAudio } from "./ripple-splash/waterAudio";
-import { BEADS } from "@/three/splash/crown";
-import { IMPACT, SUBMERGE, diveTimeline, type Shot } from "@/three/splash/dive";
+import { diveTimeline, rehearseArrival, type Shot } from "@/three/splash/dive";
 
 const SESSION_KEY = "portfolio-dive-seen";
-
-// Beads that come down while the camera is still above water to hear them.
-const LANDINGS = BEADS.hits.map((hit) => hit.z).filter((time) => time < SUBMERGE - IMPACT);
 
 type Props = {
   shot: Shot;
@@ -24,6 +20,7 @@ export default function SplashScreen({ shot, page, warmed, reduced, onComplete }
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const displacement = useRef<SVGFEDisplacementMapElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const timeline = useRef<ReturnType<typeof diveTimeline> | null>(null);
   const skip = useRef<HTMLButtonElement>(null);
   const ready = warmed && preloaded && reduced === false;
@@ -49,7 +46,9 @@ export default function SplashScreen({ shot, page, warmed, reduced, onComplete }
     } catch {
       // Private browsing: allow a normal first visit.
     }
-    if (reduced || (seen && !replay)) {
+    // A link straight to a project should not have to wait for a dive.
+    const elsewhere = window.location.pathname !== "/";
+    if (reduced || ((seen || elsewhere) && !replay)) {
       onComplete();
       return;
     }
@@ -58,30 +57,37 @@ export default function SplashScreen({ shot, page, warmed, reduced, onComplete }
     let active = true;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 4500);
-    Promise.allSettled([document.fonts.ready, audio.preload(controller.signal)]).then(() => {
+    const rehearsal = new AbortController();
+    Promise.allSettled([document.fonts.ready, audio.preload(controller.signal)]).then(async () => {
+      if (active && page.current) await rehearseArrival(page.current, rehearsal.signal);
       if (active) setPreloaded(true);
     });
     return () => {
       active = false;
       clearTimeout(timeout);
       controller.abort();
+      rehearsal.abort();
       html.classList.remove("is-splashing");
       timeline.current?.revert();
       timeline.current = null;
       audio.dispose();
     };
-  }, [audio, onComplete, reduced]);
+  }, [audio, onComplete, page, reduced]);
 
   function start() {
     if (!ready || timeline.current || !page.current || !displacement.current) return;
     audio.setEnabled(!muted);
     setPlaying(true);
     skip.current?.focus({ preventScroll: true });
-    timeline.current = diveTimeline(
-      shot, page.current, displacement.current,
-      () => audio.plunk(LANDINGS), audio.underwater, finish
-    );
-    timeline.current.play();
+    const dive = diveTimeline(shot, page.current, displacement.current, log.current, {
+      impact: audio.plunk, submerge: audio.underwater, found: audio.found, complete: finish,
+    });
+    timeline.current = dive;
+    // Starting up the sound can hold the page for a third of a second. He waits
+    // for that, or his leap would begin with a jump.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (timeline.current === dive) dive.play();
+    }));
   }
 
   return (
@@ -101,6 +107,10 @@ export default function SplashScreen({ shot, page, warmed, reduced, onComplete }
           </svg>
         </button>
       )}
+      <div ref={log} className="dive-log" aria-hidden="true">
+        <span className="dive-log__depth">0 m</span>
+        <span className="dive-log__line">Something is glowing down there</span>
+      </div>
       <div className="dive-controls">
         <button type="button" onClick={() => {
           if (playing) audio.setEnabled(muted);

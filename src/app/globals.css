@@ -30,6 +30,7 @@ html {
   display: none;
 }
 
+/* The diver is the pointer. Set only while he is on it, see DiveEffects.tsx. */
 html.has-custom-cursor,
 html.has-custom-cursor * {
   cursor: none !important;
@@ -77,6 +78,11 @@ button {
 .water-background.is-live {
   z-index: 30;
   background: transparent;
+}
+
+/* Dialogs open above the water, but the pointer is drawn in it: see useDialog. */
+html.is-water-raised .water-background.is-live {
+  z-index: 60;
 }
 
 .page-shell.is-ready {
@@ -237,6 +243,45 @@ html.is-splashing {
   pointer-events: none;
 }
 
+/* How deep he is, and what he sees down there. */
+.dive-log {
+  position: absolute;
+  left: max(env(safe-area-inset-left), clamp(1rem, 3vw, 3rem));
+  bottom: max(env(safe-area-inset-bottom), clamp(1rem, 4vh, 2.5rem));
+  display: grid;
+  gap: .35rem;
+  color: #dff8ff;
+  text-shadow: 0 1px 12px rgb(0 12 22 / .8);
+}
+
+.dive-log__depth {
+  font-size: clamp(1.7rem, 3.4vw, 2.7rem);
+  font-weight: 300;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dive-log__line {
+  font-size: clamp(.9rem, 1.2vw, 1.05rem);
+  color: #a9f3e4;
+}
+
+.dive-log > * {
+  opacity: 0;
+  transition: opacity .6s;
+}
+
+.dive-log:is([data-stage="deep"], [data-stage="glow"]) .dive-log__depth,
+.dive-log[data-stage="glow"] .dive-log__line {
+  opacity: 1;
+}
+
+@media (max-width: 640px) {
+  .dive-log {
+    bottom: calc(max(env(safe-area-inset-bottom), 1rem) + 4.4rem);
+  }
+}
+
 /* Hero / Dashboard waits under the curtain; GSAP rises it with the shockwave */
 .page-shell.is-under-curtain {
   opacity: 0;
@@ -288,50 +333,6 @@ html.is-splashing {
 .ripple-splash__sound.is-on .ripple-splash__sound-dot {
   background: #7ec8e3;
   box-shadow: 0 0 8px rgba(126, 200, 227, 0.55);
-}
-
-/* ─── Custom cursor ──────────────────────────────────── */
-.liquid-cursor {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 60;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  mix-blend-mode: screen;
-}
-
-.liquid-cursor__ring {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 42px;
-  height: 42px;
-  margin: -21px 0 0 -21px;
-  border-radius: 50%;
-  border: 1px solid rgba(159, 214, 228, 0.45);
-  box-shadow: 0 0 18px rgba(126, 200, 216, 0.2);
-  transition: width 0.35s var(--ease-fluid), height 0.35s var(--ease-fluid),
-    margin 0.35s var(--ease-fluid), opacity 0.35s ease;
-}
-
-.liquid-cursor__dot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 5px;
-  height: 5px;
-  margin: -2.5px 0 0 -2.5px;
-  border-radius: 50%;
-  background: var(--ocean-foam);
-  box-shadow: 0 0 10px rgba(159, 214, 228, 0.8);
-}
-
-@media (pointer: coarse) {
-  .liquid-cursor {
-    display: none;
-  }
 }
 
 /* ─── Navigation ─────────────────────────────────────── */
@@ -415,6 +416,14 @@ html.is-splashing {
   line-height: 0.92;
   letter-spacing: -0.03em;
   color: var(--ocean-ink);
+}
+
+.display-last {
+  display: block;
+  margin-top: -.06em;
+  font-size: .72em;
+  font-weight: 400;
+  color: var(--ocean-foam);
 }
 
 .display-sub {
@@ -683,10 +692,6 @@ html.is-splashing {
   html.has-custom-cursor,
   html.has-custom-cursor * {
     cursor: auto !important;
-  }
-
-  .liquid-cursor {
-    display: none;
   }
 }
 

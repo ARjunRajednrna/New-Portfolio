@@ -1,4 +1,5 @@
-import { FINGERS, jetGlsl } from "../splash/crown";
+import { FINGERS } from "../splash/crown";
+import { TRAIL, TRAIL_STEP } from "../splash/diverMotion";
 import { lensClip, waterWorld } from "./waterShaders";
 
 /** Both water sheets and the drop end here: position, normal, and how much
@@ -31,11 +32,11 @@ vec3 wall(vec2 q) {
   float y = mix(-.05,top,pow(k,.85));
   float r = mix(baseRadius(uAge),rimRadius(uAge),k*(.25+.75*k));
   float roll = bell((k-.95)*13.);
-  float thick = (.009+.026*roll*(.7+.6*peak))*sqrt(max(0.,1.-pow(k,30.)));
+  float thick = (.014+.050*roll*(.7+.6*peak))*sqrt(max(0.,1.-pow(k,30.)));
   r += side*thick;
   // The foot of the sheet curves out into the surrounding surface.
-  r += side*.15*exp(-k*10.)*smoothstep(0.,.2,top);
-  r += (.009*sin(a*31.+2.*sin(a*5.))+.007*sin(a*53.+k*3.))*k*(1.-roll);
+  r += side*.30*exp(-k*10.)*smoothstep(0.,.2,top);
+  r += (.020*sin(a*31.+2.*sin(a*5.))+.014*sin(a*53.+k*3.))*k*(1.-roll);
   return vec3(r*cos(a),y,r*sin(a));
 }
 void main() {
@@ -47,17 +48,17 @@ void main() {
   float k = 1.-abs(2.*uv.y-1.);
   vThick = clamp(.10+.90*bell((k-.97)*8.)+.35*exp(-k*9.),0.,1.);
   vPart = 0.;
-  vFade = smoothstep(.02,.16,rimHeight(uAge)) * step(0.,uAge);
+  // The foot melts into the surface instead of ending in a cut edge.
+  vFade = smoothstep(.02,.16,rimHeight(uAge)) * step(0.,uAge) * smoothstep(0.,.16,k);
   vWorld = p;
   gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
 }
 `;
 
-// One instanced tube serves every finger and the central jet. Its upper part
+// One instanced tube serves every finger of the crown. Its upper part
 // is the bead: when the neck closes, the bead leaves and the column falls back.
 export const tubeVertex = /* glsl */ `
 ${waterWorld}
-${jetGlsl}
 uniform vec4 uFingers[${FINGERS}];
 uniform vec4 uFlights[${FINGERS}];
 ${emit}
@@ -91,50 +92,31 @@ vec3 tube(vec2 q) {
 }
 
 void main() {
-  float alive = 1.;
-  if (gl_InstanceID < ${FINGERS}) {
-    vec4 finger = uFingers[gl_InstanceID];
-    vec4 flight = uFlights[gl_InstanceID];
-    float a = finger.x;
-    vec3 outward = vec3(cos(a),0.,sin(a));
-    along = normalize(outward*.5+vec3(0.,.87,0.));
-    float height = 1.03*rimHeight(uAge)*lobes(a);
-    root = outward*rimRadius(uAge) + vec3(0.,height-.012,0.);
-    float grow = smoothstep(.06,finger.y,uAge);
-    float since = uAge-finger.y;
-    beadRadius = finger.w*smoothstep(.10,finger.y,uAge);
-    if (since < 0.) {
-      bead = root + along*finger.z*grow;
-      column = max(.001,finger.z*grow-beadRadius*.9);
-    } else {
-      bead = outward*(flight.x+flight.z*since)
-           + vec3(0.,flight.y+flight.w*since-.5*G*since*since,0.);
-      column = max(.001,finger.z*(1.-smoothstep(0.,.26,since))*.8);
-    }
-    // A finger that has fallen back into the rim leaves nothing behind.
-    float body = smoothstep(.0,.075,column)*smoothstep(0.,.10,height);
-    girth = .0215*body;
-    flare = .016*body;
-    neck = .012*(1.-smoothstep(-.12,0.,since));
-    alive = step(.02,uAge);
-    vPart = since > 0. ? 1. : 0.;
+  vec4 finger = uFingers[gl_InstanceID];
+  vec4 flight = uFlights[gl_InstanceID];
+  float a = finger.x;
+  vec3 outward = vec3(cos(a),0.,sin(a));
+  along = normalize(outward*.5+vec3(0.,.87,0.));
+  float height = 1.03*rimHeight(uAge)*lobes(a);
+  root = outward*rimRadius(uAge) + vec3(0.,height-.012,0.);
+  float grow = smoothstep(.02,finger.y,uAge);
+  float since = uAge-finger.y;
+  beadRadius = finger.w*smoothstep(.04,finger.y,uAge);
+  if (since < 0.) {
+    bead = root + along*finger.z*grow;
+    column = max(.001,finger.z*grow-beadRadius*.9);
   } else {
-    float s = uAge-JET.x;
-    float since = uAge-JET.z;
-    float tip = JET.y*s-.5*G*s*s;
-    along = normalize(vec3(.035,1.,.02));
-    root = vec3(0.,.02,0.);
-    beadRadius = JET.w*smoothstep(.08,.34,s);
-    bead = along*tip;
-    float top = tip-beadRadius*.9 - 2.3*max(since,0.)*max(since,0.);
-    column = max(.001,top);
-    float body = smoothstep(.0,.22,top);
-    girth = .074*body;
-    flare = .21*body;
-    neck = .026*body*(1.-smoothstep(-.16,0.,since));
-    alive = step(0.,s);
-    vPart = since > 0. ? 1. : 0.;
+    bead = outward*(flight.x+flight.z*since)
+         + vec3(0.,flight.y+flight.w*since-.5*G*since*since,0.);
+    column = max(.001,finger.z*(1.-smoothstep(0.,.26,since))*.8);
   }
+  // A finger that has fallen back into the rim leaves nothing behind.
+  float body = smoothstep(.0,.075,column)*smoothstep(0.,.10,height);
+  girth = .040*body;
+  flare = .034*body;
+  neck = .022*(1.-smoothstep(-.12,0.,since));
+  float alive = step(.02,uAge);
+  vPart = since > 0. ? 1. : 0.;
   vec3 p = tube(uv);
   const float e = .004;
   // Never difference across the break: the bead and the column are separate.
@@ -149,7 +131,7 @@ void main() {
   vNormal = dot(n,n) > 1e-14 ? normalize(n) : along*(uv.y > .99 ? 1. : -1.);
   vThick = 1.;
   // The foot dissolves into the water it stands on instead of ending in a rim.
-  vFade = alive*smoothstep(0.,gl_InstanceID < ${FINGERS} ? .10 : .19,uv.y/SPLIT);
+  vFade = alive*smoothstep(0.,.10,uv.y/SPLIT);
   vWorld = p;
   gl_Position = alive > 0. ? projectionMatrix*viewMatrix*vec4(p,1.) : vec4(2.,2.,2.,1.);
 }
@@ -210,7 +192,9 @@ void main() {
   float light = max(max(col.r,col.g),col.b);
   float alpha = mix(.20+.75*fresnel,1.,smoothstep(.12,.85,vThick));
   alpha = max(alpha,smoothstep(.10,.75,light));
-  gl_FragColor = vec4(develop(col),clamp(alpha,0.,1.)*vFade);
+  // The sheet sweeps through the lens; melt it there rather than slice it flat.
+  float clear = smoothstep(.04,.55,distance(vWorld,cameraPosition));
+  gl_FragColor = vec4(develop(col),clamp(alpha,0.,1.)*vFade*clear);
 }
 `;
 
@@ -220,6 +204,7 @@ export const particleVertex = /* glsl */ `
 ${waterWorld}
 uniform float uSub;
 uniform float uFocus;
+uniform vec3 uTrail[${TRAIL.length}];
 varying float vKind;
 varying float vLight;
 varying float vSoft;
@@ -242,13 +227,13 @@ void main() {
   if (gl_VertexID < SPRAY) {
     // A third is the flat, fast sheet thrown out on contact. The rest tears
     // off the rim for as long as the crown is climbing.
-    bool prompt = extra.x < .34;
-    float born = prompt ? .05*seed.z : .08+.42*seed.z;
+    bool prompt = extra.x < .45;
+    float born = prompt ? .05*seed.z : .05+.36*seed.z;
     float s = uAge-born;
     if (s <= 0. || uAge > 2.2) return;
     vec3 outward = vec3(cos(a),0.,sin(a));
-    float out1 = prompt ? 1.5+2.4*seed.y : .55+1.5*seed.y*seed.y;
-    float up = prompt ? .7+1.9*extra.y : .9+1.9*extra.y*extra.y+(2.5-G*born)*.45;
+    float out1 = prompt ? 2.5+7.5*seed.y : 1.2+5.*seed.y*seed.y;
+    float up = prompt ? 1.+4.2*extra.y : 1.2+2.8*extra.y*extra.y+(4.-G*born)*.45;
     pos = outward*rimRadius(born) + vec3(0.,rimHeight(born)*lobes(a)+.02,0.);
     velocity = outward*out1 + vec3(0.,up,0.);
     // Fine droplets lose their speed to the air sooner than heavy ones.
@@ -257,7 +242,7 @@ void main() {
     pos += velocity*vec3(reach,s,reach) - vec3(0.,.5*G*s*s,0.);
     velocity = velocity*vec3(exp(-drag*s),1.,exp(-drag*s)) - vec3(0.,G*s,0.);
     if (pos.y < 0.) return;
-    radius = .0045+.017*extra.z*extra.z*extra.z;
+    radius = .005+.034*extra.z*extra.z*extra.z;
     vLight = smoothstep(0.,.04,s);
   } else if (gl_VertexID < BUBBLES) {
     vKind = 1.;
@@ -277,6 +262,26 @@ void main() {
     if (pos.y > -.02) return;
     velocity = vec3(0.,rise*.35,0.);
     vLight = smoothstep(0.,.10,s)*(1.-smoothstep(1.9+.7*seed.x,2.1+.65*seed.x,uSub));
+  } else if (gl_VertexID < WAKE) {
+    // Air carried down in his suit and hair, shed along the way he swam.
+    vKind = 1.;
+    float born = .06 + 5.0*seed.z*sqrt(seed.z);
+    float s = uAge-born;
+    if (s <= 0. || s > 3. || cameraPosition.y > .75) return;
+    float step = born/${TRAIL_STEP.toFixed(2)};
+    int i = int(step);
+    float size = pow(extra.x,9.);
+    radius = .0025+.009*extra.y*extra.y*extra.y+.026*size;
+    float rise = .32+.60*sqrt(radius*22.);
+    vec3 shed = normalize(vec3(cos(a),extra.z*2.-1.,sin(a)));
+    pos = mix(uTrail[i],uTrail[i+1],step-float(i)) + shed*(.05+.26*seed.y*(1.-exp(-1.8*s)));
+    velocity = (uTrail[i+1]-uTrail[i])/${TRAIL_STEP.toFixed(2)};
+    pos += velocity*.11*(1.-exp(-5.*s));
+    pos.y += rise*s;
+    pos.x += (.02+.04*size)*sin(s*8.+a);
+    if (pos.y > -.02) return;
+    velocity = vec3(0.,rise*.35,0.);
+    vLight = smoothstep(0.,.08,s)*(1.-smoothstep(2.0,3.0,s))*mix(1.,.45+.55*daylight(pos.y),uGloom)*uGloom;
   } else {
     if (cameraPosition.y > 0.) return;
     vKind = 2.;
@@ -285,6 +290,9 @@ void main() {
     if (pos.y > -.03) return;
     radius = .0016+.0032*extra.x*extra.x;
     vLight = (.16+.42*extra.y)*smoothstep(0.,1.,-cameraPosition.y);
+    // In the dark they only show where a light finds them.
+    vec3 lit = lamplight(pos,normalize(cameraPosition-pos));
+    vLight = min(1.,vLight*mix(1.,.30+.70*daylight(pos.y),uGloom)+.35*lit.g*(.3+extra.y));
   }
   vec4 eye = viewMatrix*vec4(pos,1.);
   float depth = -eye.z;

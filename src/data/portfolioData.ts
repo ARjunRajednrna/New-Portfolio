@@ -75,10 +75,10 @@ export const projects: Project[] = [
     slug: "attendance-platform",
     title: "Attendance Management Platform",
     type: "Biometric attendance",
-    role: "Solo",
+    role: "Company project at Arka Infotech",
     summary: "Attendance from biometric and face readers, live on one dashboard.",
     overview:
-      "An organisation signs up, registers its employees and its devices, and attendance then comes in by itself. I built all of it, from the APIs the devices talk to up to the dashboard.",
+      "An organisation signs up, registers its employees and its devices, and attendance then comes in by itself, from the APIs the devices talk to up to the dashboard.",
     parts: [
       { label: "Device sync", detail: "REST APIs take in the logs of biometric and face-authentication devices. A log that arrives twice is stored once, every sync leaves an audit trail, and each device has its own API key." },
       { label: "Live dashboard", detail: "Socket.io and Recharts show attendance as it comes in." },
